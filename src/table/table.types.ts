@@ -8,11 +8,20 @@ export type { FilterCondition, FilterOp, SetFilterValue } from "../filter/filter
 export type RowData = Record<string, any>;
 export type TableData = RowData[];
 
-export type DotPath<T> = T extends object
-  ? T extends Date | readonly unknown[] | ((...args: any) => any)
-    ? never
-    : { [K in keyof T & string]: K | `${K}.${DotPath<T[K]>}` }[keyof T & string]
-  : never;
+/**
+ * The dot-paths a row type allows as column keys, up to five segments deep. The cap is what lets a
+ * self-referential row type compile at all: a union model's `variant` is the instance again, so
+ * its paths (`variant.variant.…`) never end. A deeper path still works at runtime; type it with a
+ * computed column's `value` instead.
+ */
+export type DotPath<T, Depth extends unknown[] = []> = Depth["length"] extends 5
+  ? never
+  : T extends object
+    ? T extends Date | readonly unknown[] | ((...args: any) => any)
+      ? never
+      : { [K in keyof T & string]: K | `${K}.${DotPath<T[K], [...Depth, unknown]>}` }[keyof T &
+          string]
+    : never;
 
 export type ColumnDef<T> =
   | DotPath<T>

@@ -30,10 +30,19 @@ import type {
   RowId,
   SortDirection,
   TableConfig,
+  TableGroup,
   TableQuery,
   TableState,
 } from "./table.types";
 import { isLazy, isPaged } from "./is-lazy";
+import { compareValues } from "./util";
+
+// Extra height inside one row's block: a group header above the row, an expansion panel below it.
+interface Band {
+  index: number;
+  before: number;
+  after: number;
+}
 
 /** Below this, a column total that misses `width` is floating-point noise, not a real overflow. */
 const ROUNDING_TOLERANCE = 1e-6;
@@ -81,6 +90,12 @@ export class TableModel {
   // active column sorts in priority order — earlier entries win, later ones break ties
   // (empty = original row order)
   sorts: ColumnSort[] = [];
+
+  /**
+   * The key of the column the rows are grouped by, or `undefined` for none — state, like `sorts`.
+   * Set it with {@link setGroupBy}. A key with no matching column is inert.
+   */
+  groupBy: string | undefined = undefined;
 
   // Rows selected via the checkbox column, tracked by row id (see rowIds). Row-scoped state is
   // always stored as ids, never references — `selectedRows` derives the objects back.
@@ -163,6 +178,10 @@ export class TableModel {
 
   get expansionHeight(): number {
     return this.config?.expansionHeight ?? 320;
+  }
+
+  get groupHeaderHeight(): number {
+    return this.config?.groupHeaderHeight ?? this.rowHeight;
   }
 
   get columnOverscan(): number {
@@ -300,14 +319,61 @@ export class TableModel {
   }
 
   get virtualHeight(): number {
-    return (
-      this.clientFilteredRows.length * this.rowHeight +
-      this.expandedDisplayIndices.length * this.expansionHeight
+    return this.bands.reduce(
+      (total, b) => total + b.before + b.after,
+      this.clientFilteredRows.length * this.rowHeight,
     );
   }
 
-  // Display indices of expanded rows, ascending. The expansion geometry below keys off this tiny
-  // array (0–few entries), which is what keeps the block math effectively closed-form.
+  /** The column the rows are grouped by, if {@link groupBy} names one. */
+  get groupColumn(): ColumnModel | undefined {
+    return this.groupBy === undefined ? undefined : this.columns.get(this.groupBy);
+  }
+
+  /**
+   * The display rows split into runs sharing a group key, in display order — empty when ungrouped.
+   *
+   * Runs, not buckets: under `sortMode: "auto"` grouping sorts by the key first, so each key is one
+   * run; under `"manual"` rows arrive in the server's order and a key that recurs further down
+   * starts a second group. Groups only partition the rows — selection, filtering and export never
+   * see a header.
+   */
+  get groups(): TableGroup[] {
+    const col = this.groupColumn;
+    const groups: { key: unknown; start: number; rows: RowData[] }[] = [];
+    if (!col) return groups;
+    let current: (typeof groups)[number] | undefined;
+    this.displayRows.forEach((row, start) => {
+      const key = col.groupValue(row);
+      if (!current || !Object.is(key, current.key))
+        groups.push((current = { key, start, rows: [] }));
+      current.rows.push(row);
+    });
+    return groups;
+  }
+
+  // display index → ordinal of the group containing it; empty when ungrouped
+  private get groupOrdinals(): number[] {
+    const ordinals: number[] = [];
+    this.groups.forEach((g, ordinal) => g.rows.forEach(() => ordinals.push(ordinal)));
+    return ordinals;
+  }
+
+  // Every row block taller than `rowHeight`, ascending by index. All vertical geometry walks this
+  // short list: a group header is extra height before a row, an expansion panel extra after it.
+  private get bands(): Band[] {
+    const byIndex = new Map<number, Band>();
+    const at = (index: number): Band => {
+      let band = byIndex.get(index);
+      if (!band) byIndex.set(index, (band = { index, before: 0, after: 0 }));
+      return band;
+    };
+    for (const g of this.groups) at(g.start).before = this.groupHeaderHeight;
+    for (const i of this.expandedDisplayIndices) at(i).after = this.expansionHeight;
+    return [...byIndex.values()].sort((a, b) => a.index - b.index);
+  }
+
+  // Display indices of expanded rows, ascending. Feeds `bands`.
   get expandedDisplayIndices(): number[] {
     if (!this.expandedIds.size) return [];
     const indices: number[] = [];
@@ -541,6 +607,8 @@ export class TableModel {
       // order, so sending them would ask for work that's done — and would churn this object on
       // every header click for a request that changes nothing.
       sorts: this.sortMode === "manual" ? this.sorts.slice() : [],
+      // likewise only for a server ordering the rows; under "auto" the table groups them itself
+      groupBy: this.sortMode === "manual" ? this.groupColumn?.key : undefined,
     };
   }
 
@@ -559,10 +627,24 @@ export class TableModel {
    * it falls back rather than reporting a number it knows is wrong.
    */
   get ariaRowCount(): number {
+    // group headers are rows too; a server `total` can't say how many groups lie beyond the loaded
+    // rows, so grouping falls back the way a client filter does
+    const loaded = this.displayRows.length + this.groups.length + 1;
     const source = this.pages;
-    if (!source) return this.displayRows.length + 1;
-    if (this.filterPredicate === undefined && source.total !== undefined) return source.total + 1;
-    return source.hasMore ? -1 : this.displayRows.length + 1;
+    if (!source) return loaded;
+    if (!this.groupColumn && this.filterPredicate === undefined && source.total !== undefined) {
+      return source.total + 1;
+    }
+    return source.hasMore ? -1 : loaded;
+  }
+
+  /**
+   * `aria-rowindex` for the row at a display index, or for the group header above it with
+   * `header` — counting the column header row and every group header before it.
+   */
+  ariaRowIndex(index: number, header?: boolean): number {
+    const ordinal = this.groupOrdinals[index];
+    return ordinal === undefined ? index + 2 : index + 3 + ordinal - (header ? 1 : 0);
   }
 
   /** How many rows one viewport holds, at the fixed row height. */
@@ -679,16 +761,26 @@ export class TableModel {
     return this.sortRows(this.clientFilteredRows);
   }
 
-  // `rows` in the current sort order — a copy when it reorders anything, `rows` itself otherwise
+  // `rows` in the current sort order — a copy when it reorders anything, `rows` itself otherwise.
+  // Grouping sorts by the group key first, in the direction of the group column's own sort when it
+  // has one, so each group is one run and `sorts` orders rows within it.
   private sortRows(rows: RowData[]): RowData[] {
     // manual mode: sorts is reactive state for the consumer to serialize; rows arrive pre-sorted
     if (this.sortMode === "manual") return rows;
+    const group = this.groupColumn;
     const active = this.sorts.flatMap(({ key, direction }) => {
       const col = this.columns.get(key);
       return col ? [{ col, dir: direction === "desc" ? -1 : 1 }] : [];
     });
-    if (!active.length) return rows;
+    if (!active.length && !group) return rows;
+    // keyed once up front: a `groupKey` that formats a date would otherwise run per comparison
+    const keys = group && new Map(rows.map((row) => [row, group.groupValue(row)]));
+    const groupDir = active.find((s) => s.col === group)?.dir ?? 1;
     return [...rows].sort((a, b) => {
+      if (keys) {
+        const result = compareValues(keys.get(a), keys.get(b)) * groupDir;
+        if (result !== 0) return result;
+      }
       for (const { col, dir } of active) {
         const result = col.compareRows(a, b) * dir;
         if (result !== 0) return result;
@@ -855,6 +947,8 @@ export class TableModel {
       | "identityId"
       | "applyFilterState"
       | "activeColumnFiltersIn"
+      | "groupOrdinals"
+      | "bands"
     >(this, {
       rows: observableRef,
       columns: observable,
@@ -869,6 +963,7 @@ export class TableModel {
       height: observable,
       width: observable,
       sorts: observableRef,
+      groupBy: observable,
       selectedIds: observableShallow,
       expandedIds: observableShallow,
       scrollRequest: observableRef,
@@ -882,6 +977,10 @@ export class TableModel {
       virtualWidth: computed,
       virtualHeight: computed,
       expandedDisplayIndices: computed,
+      groupColumn: computed,
+      groups: computed,
+      groupOrdinals: computed,
+      bands: computed,
       unpinnedColumns: computed,
       firstUnpinnedRenderedIndex: computed,
       lastUnpinnedRenderedIndex: computed,
@@ -970,6 +1069,7 @@ export class TableModel {
       setSort: actionBound,
       setSorts: actionBound,
       clearSort: actionBound,
+      setGroupBy: actionBound,
       toggleRow: actionBound,
       selectAllRows: actionBound,
       clearSelection: actionBound,
@@ -1221,6 +1321,7 @@ export class TableModel {
     }
     state.columnFilters = columnFilters;
     state.search = this.searchFilter.text;
+    state.groupBy = this.groupBy ?? "";
 
     return state;
   }
@@ -1250,6 +1351,9 @@ export class TableModel {
     }
     if (state.search !== undefined) {
       this.searchFilter.setText(state.search);
+    }
+    if (state.groupBy !== undefined) {
+      this.groupBy = state.groupBy || undefined;
     }
   }
 
@@ -1495,9 +1599,17 @@ export class TableModel {
     this.scrollY = y;
   }
 
-  /** Content offset of a display index's block top (row plus any expansion panels above it). */
+  /**
+   * Content offset of a display index's block top. A block is the row plus its group header, when
+   * it starts a group, and its expansion panel, when expanded.
+   */
   blockOffset(index: number): number {
-    return index * this.rowHeight + this.expandedAbove(index) * this.expansionHeight;
+    let offset = index * this.rowHeight;
+    for (const b of this.bands) {
+      if (b.index >= index) break;
+      offset += b.before + b.after;
+    }
+    return offset;
   }
 
   /** Scroll so the row's block top lands at the viewport top, or its block end at the bottom. */
@@ -1508,10 +1620,9 @@ export class TableModel {
       this.scrollRequest = { y: this.blockOffset(index) };
       return;
     }
-    const id = this.rowIds.get(row);
-    const expanded = id !== undefined && this.expandedIds.has(id);
+    const band = this.bands.find((b) => b.index === index);
     const blockEnd =
-      this.blockOffset(index) + this.rowHeight + (expanded ? this.expansionHeight : 0);
+      this.blockOffset(index) + this.rowHeight + (band ? band.before + band.after : 0);
     this.scrollRequest = { y: Math.max(0, blockEnd - this.height) };
   }
 
@@ -1563,6 +1674,23 @@ export class TableModel {
   /** Replace the whole sort list at once (restoring a saved view); `setSort` covers per-column interactions. */
   setSorts(sorts: ColumnSort[]): void {
     this.sorts = sorts.map((s) => ({ ...s }));
+  }
+
+  /**
+   * Group the rows by a column, or ungroup with no key. Under `sortMode: "auto"` the rows are
+   * sorted by the column's group key first (see `BaseColumnDef.groupKey`) and `sorts` order rows
+   * within each group; under `"manual"` the key goes out on `query` for the server to order by.
+   * Render each group's header with `<Table.GroupHeader>`, keyed off {@link groupStartingAt}.
+   */
+  setGroupBy(key?: string): void {
+    this.groupBy = key;
+  }
+
+  /** The group a row starts — the cue to render a `<Table.GroupHeader>` above it — or `undefined`. */
+  groupStartingAt(row: RowData): TableGroup | undefined {
+    const index = this.displayRowIndexMap.get(row);
+    const group = index === undefined ? undefined : this.groups[this.groupOrdinals[index]!];
+    return group?.start === index ? group : undefined;
   }
 
   /** Remove one column from the sort (later entries move up in priority), or all sorts when no key is given. */
@@ -1805,30 +1933,20 @@ export class TableModel {
     return [...known, ...rest];
   }
 
-  // number of expansion panels fully above the given display index
-  private expandedAbove(index: number): number {
-    let count = 0;
-    for (const i of this.expandedDisplayIndices) {
-      if (i < index) count++;
-      else break;
-    }
-    return count;
-  }
-
   /**
-   * The display index of the row whose block (row + its expansion panel, if any) contains the
-   * vertical content offset `y`. Walks the expanded indices accumulating their extra height —
-   * a row scrolled past its own top stays "at" `y` while its panel is in view, so expanded rows
-   * render as long as any part of their block does.
+   * The display index of the row whose block (see {@link blockOffset}) contains the vertical content
+   * offset `y`. Walks the bands accumulating their extra height — a row stays "at" `y` while its
+   * header or panel is in view, so a block renders as long as any part of it does.
    */
   private indexAtOffset(y: number): number {
-    const { rowHeight, expansionHeight } = this;
+    const { rowHeight } = this;
     let extra = 0;
-    for (const i of this.expandedDisplayIndices) {
-      const panelTop = (i + 1) * rowHeight + extra;
-      if (panelTop > y) break;
-      if (panelTop + expansionHeight > y) return i;
-      extra += expansionHeight;
+    for (const b of this.bands) {
+      const top = b.index * rowHeight + extra;
+      if (top > y) break;
+      const height = b.before + b.after;
+      if (top + rowHeight + height > y) return b.index;
+      extra += height;
     }
     return Math.floor((y - extra) / rowHeight);
   }

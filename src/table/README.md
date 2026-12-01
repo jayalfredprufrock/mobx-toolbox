@@ -819,6 +819,60 @@ away is lost to `document.body`. Tabbing only moves through rendered rows for th
 
 Panel height is the fixed `expansionHeight` (default 320) — never measured, which is what keeps virtualization closed-form. Taller content scrolls inside the panel. Set `expandMode: "single"` to make expanding one row collapse the others.
 
+## Grouping
+
+Group rows by a column the way you sort by one: `setGroupBy(key)` is state, persisted in
+`getState()` and restored by `applyState`, so a "Group by" menu is just a list of column keys.
+`setGroupBy()` ungroups. The column's `groupKey` decides what rows have in common; without one,
+rows group by the column's value.
+
+```tsx
+const table = useTable({
+  data: sessions,
+  columns: [
+    // group by day, not by the exact timestamp
+    { key: "startedAt", title: "Time", groupKey: (date: Date) => date.toISOString().slice(0, 10) },
+    "host",
+  ],
+  groupHeaderHeight: 32, // defaults to rowHeight
+});
+useEffect(() => table.setGroupBy("startedAt"), [table]);
+
+<Table.Body>
+  {(row) => {
+    const group = table.groupStartingAt(row);
+    return (
+      <>
+        {group && (
+          <Table.GroupHeader group={group}>{formatDay(group.rows[0].startedAt)}</Table.GroupHeader>
+        )}
+        <Table.Row row={row}>{/* cells */}</Table.Row>
+      </>
+    );
+  }}
+</Table.Body>;
+```
+
+The header is a band above the group's first row, not a row of data. Selection, select-all,
+filtering, search and export never see it. It is exactly `groupHeaderHeight` tall, and its cell is
+pinned to the viewport, so the label stays in place when the table scrolls sideways. `className`,
+`style` and other DOM props go to that cell; style it through `[data-group-header]` if you prefer.
+
+**Order.** Under `sortMode: "auto"` grouping sorts by the group key first, and `sorts` order rows
+_within_ each group. Sorting by the grouped column itself also sets the order of the groups, so a
+descending sort on `startedAt` puts the latest day first. Keys are compared like any value
+(numbers numerically, strings by locale), so choose keys that sort the way the groups should:
+`"2026-11-30"`, not `"Mon Nov 30"`. Format the label from the group's rows instead.
+
+**Groups are runs.** `table.groups` lists `{ key, start, rows }` for each run of consecutive rows
+sharing a key. Under `sortMode: "manual"` the table doesn't reorder anything: the column key goes
+out as `table.query.groupBy`, and the server must return each group's rows together, or a key
+recurring further down starts a second group.
+
+Group headers count as rows for `aria-rowindex` and `aria-rowcount`. A paged source with more to
+load reports `aria-rowcount="-1"` while grouped, because its `total` can't say how many groups the
+unloaded rows hold. `group.rows` is likewise only the rows loaded so far.
+
 ## Filtering
 
 Attach a filter to the column it filters. The table feeds it that column's own value accessor, so a

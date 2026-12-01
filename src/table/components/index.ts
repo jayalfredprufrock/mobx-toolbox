@@ -11,6 +11,7 @@ export * from "./table-error";
 export * from "./table-gutter";
 export * from "./table-header";
 export * from "./table-expansion";
+export * from "./table-group-header";
 export * from "./table-loading";
 export * from "./table-overlay";
 export * from "./table-root";

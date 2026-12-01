@@ -155,6 +155,12 @@ export interface TableConfig<T> {
   /** Whether expanding a row collapses all others. Default "multiple". */
   expandMode?: "single" | "multiple";
   /**
+   * Fixed pixel height of a group header (`<Table.GroupHeader>`), the band above each group's first
+   * row while the table is grouped. Part of the virtualization contract like `rowHeight`. Defaults
+   * to `rowHeight`.
+   */
+  groupHeaderHeight?: number;
+  /**
    * How the sort list is applied. `"auto"` sorts rows client-side through each column's value
    * accessor / `compare`. `"manual"` treats `sorts` as pure reactive state and leaves row order
    * untouched — send them with the next request instead. The sort state APIs (`setSort`,
@@ -294,6 +300,12 @@ export interface TableQuery {
   filters: FilterCondition[] | undefined;
   /** The sort list to apply server-side; empty when this table is sorting for itself. */
   sorts: ColumnSort[];
+  /**
+   * The column the rows are grouped by, when the server orders them (`sortMode: "manual"`). The
+   * server must return each group's rows contiguously, ordered by group first and `sorts` within
+   * it — the table only finds the runs. `undefined` when ungrouped or sorting for itself.
+   */
+  groupBy?: string;
 }
 
 /** Persisted per-column state (see TableState). `width` is the manual resize override; absent = automatic. */
@@ -335,6 +347,18 @@ export interface TableState {
   columnFilters?: Record<string, unknown>;
   /** The built-in search query. Always emitted by `getState`, empty string included. */
   search?: string;
+  /** The column key the rows are grouped by. Always emitted by `getState`; `""` means ungrouped. */
+  groupBy?: string;
+}
+
+/** A run of consecutive display rows sharing a group key — see `TableModel.groups`. */
+export interface TableGroup {
+  /** The key the rows share (the column's `groupKey`, or its value). */
+  readonly key: unknown;
+  /** Display index of the group's first row. */
+  readonly start: number;
+  /** The group's rows, in display order. Never empty. */
+  readonly rows: readonly RowData[];
 }
 
 /**
@@ -396,6 +420,8 @@ export interface ColumnConfig {
   render: (row: RowData) => any;
   /** Sort comparator over extracted values. Omitted = default (numeric / chronological / locale string). */
   compare?: (a: any, b: any) => number;
+  /** See BaseColumnDef.groupKey. */
+  groupKey?: (value: any, row: RowData) => unknown;
   title?: string;
   /** See BaseColumnDef.order — declarative placement, lower first, default 0. */
   order?: number;
@@ -551,6 +577,17 @@ export interface BaseColumnDef<T> {
    * Dates chronologically, everything else by locale string, nullish first.
    */
   compare?: (a: any, b: any) => number;
+  /**
+   * What rows have in common when the table is grouped by this column (`TableModel.setGroupBy`):
+   * consecutive rows with an equal (`Object.is`) key form one group. Receives the extracted value
+   * and the row. Defaults to the value itself, which suits enums and strings — bucket anything
+   * finer-grained, like a timestamp grouped by day.
+   *
+   * Keys also **order** the groups (the default comparison: numbers numerically, strings by
+   * locale), so prefer a key that sorts the way the groups should: `"2026-11-30"` rather than
+   * `"Mon Nov 30"`. Format the label from the group's rows when rendering its header.
+   */
+  groupKey?: (value: any, row: T) => unknown;
   /**
    * Declarative placement, like CSS `order`: lower comes first, default `0`, and columns sharing a
    * value keep their relative position — configured columns before auto ones. It decides where a

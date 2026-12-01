@@ -78,8 +78,8 @@ const TableRowInner: FC<TableRowProps> = observer(
       <div
         {...rest}
         role="row"
-        // 1-based, offset past the header row (aria-rowindex 1)
-        aria-rowindex={displayIndex !== undefined ? displayIndex + 2 : undefined}
+        // 1-based, past the header row (aria-rowindex 1) and any group headers above
+        aria-rowindex={displayIndex !== undefined ? table.ariaRowIndex(displayIndex) : undefined}
         data-selected={table.isRowSelected(row) || undefined}
         data-expanded={table.isRowExpanded(row) || undefined}
         className={className}

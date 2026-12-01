@@ -1138,6 +1138,20 @@ describe("binding to a paged lazy", () => {
     table.dispose();
   });
 
+  test("aria row count falls back while grouped: a total can't say how many groups remain", async () => {
+    const feed = lazyPages(pagedApi(4382), { pageSize: 20 });
+    const { table, dispose } = measured({ data: feed, columns: ["name", "id"] });
+    await tick(20);
+    expect(table.ariaRowCount).toBe(4383);
+
+    table.setGroupBy("id");
+    expect(feed.hasMore).toBe(true);
+    expect(table.ariaRowCount).toBe(-1);
+
+    dispose();
+    table.dispose();
+  });
+
   test("aria row count is -1 while the extent is genuinely unknown", async () => {
     const fetch = vi.fn(({ cursor }: { cursor?: string }) => {
       const start = cursor === undefined ? 0 : Number(cursor);

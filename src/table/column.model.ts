@@ -482,6 +482,12 @@ export class ColumnModel {
     this.filter?.clear();
   }
 
+  /** The row's group key when the table is grouped by this column — see `BaseColumnDef.groupKey`. */
+  groupValue(row: RowData): unknown {
+    const value = this.getValue(row);
+    return this.config.groupKey ? this.config.groupKey(value, row) : value;
+  }
+
   /** Ascending comparison of two rows by this column's extracted values (`compare` def or the default). */
   compareRows(a: RowData, b: RowData): number {
     return (this.config.compare ?? compareValues)(this.getValue(a), this.getValue(b));

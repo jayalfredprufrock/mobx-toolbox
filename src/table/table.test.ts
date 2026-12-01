@@ -1012,6 +1012,7 @@ describe("table state", () => {
       // always present, like `columns` and `sorts` — empty because nothing here filters
       columnFilters: {},
       search: "",
+      groupBy: "",
     });
   });
 

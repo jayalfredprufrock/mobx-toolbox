@@ -9,6 +9,7 @@ import { TableColumnHeader, TableHeader } from "./table-header";
 import { TableLoading } from "./table-loading";
 import { TableOverlay } from "./table-overlay";
 import { TableExpansion } from "./table-expansion";
+import { TableGroupHeader } from "./table-group-header";
 import { TableRoot } from "./table-root";
 import { TableScroll } from "./table-scroll";
 import { TableStatusBar } from "./table-status-bar";
@@ -38,6 +39,7 @@ export const Table = {
   StatusBar: TableStatusBar,
   Overlay: TableOverlay,
   Expansion: TableExpansion,
+  GroupHeader: TableGroupHeader,
   ExpandToggle: ExpandToggle,
   Resizer: TableResizer,
   SelectionCell: SelectionCell,

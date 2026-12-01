@@ -72,6 +72,13 @@ export class FormModel<T extends FormSchema = TObject, V = StaticOrAny<T>> {
    */
   submitError: unknown;
 
+  /**
+   * How many submits have ended with a field in error: failed validation, or a `handleSubmit` that
+   * threw after setting a field error. A count rather than a flag, so a second failed submit is a
+   * change too. `MobxForm` watches it to focus the first invalid input.
+   */
+  invalidSubmits = 0;
+
   // `NoInfer`: `T` comes from `schema` and `V` defaults from it. Inferring them back out of the
   // config — `handleSubmit`'s `FormOutput<T, V>`, or a partial `initialValues` — narrows a union form
   // to whichever variant the seed describes.
@@ -185,6 +192,7 @@ export class FormModel<T extends FormSchema = TObject, V = StaticOrAny<T>> {
         this.setSubmitted(false);
 
         if (!this.validate()) {
+          this.noteInvalidSubmit();
           return;
         }
 
@@ -203,6 +211,10 @@ export class FormModel<T extends FormSchema = TObject, V = StaticOrAny<T>> {
             // Stored *before* handleError runs, so a handler that wants to own presentation
             // entirely can clear it with `form.setSubmitError(undefined)`.
             this.setSubmitError(e);
+            // API field errors are applied with `field.setError` before the throw.
+            if (Object.values<FormFieldModel<TSchema>>(this.fields).some((f) => f.error)) {
+              this.noteInvalidSubmit();
+            }
 
             if (this.config.handleError) {
               this.config.handleError(e, this);
@@ -223,6 +235,10 @@ export class FormModel<T extends FormSchema = TObject, V = StaticOrAny<T>> {
 
   setSubmitError(error: unknown): void {
     this.submitError = error;
+  }
+
+  protected noteInvalidSubmit(): void {
+    this.invalidSubmits++;
   }
 
   protected setSubmitting(submitting: boolean): void {

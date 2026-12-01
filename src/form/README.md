@@ -35,6 +35,18 @@ function LoginForm() {
 
 `useForm` creates a `FormModel` once and persists it across renders. `MobxForm` renders a `<form>` element with the `onSubmit` handler pre-wired.
 
+### Focus on invalid submit
+
+When a submit fails with a field in error, `MobxForm` moves focus to the first element inside it, in
+document order, marked `aria-invalid="true"`. That covers failed validation and a `handleSubmit` that
+calls `field.setError(...)` and then throws (see Setting errors by hand). A throw with no field
+error leaves focus alone.
+
+It relies on your inputs setting `aria-invalid` when invalid. Chakra's `Field.Root invalid` does this.
+An input that doesn't set it is simply never focused. A match that won't take focus, like a hidden
+native `<select>` behind a custom control, is skipped in favor of the next one. Calling `form.props()`
+on a plain `<form>` doesn't do this. Watch `form.invalidSubmits` to do your own.
+
 ## `FormModel`
 
 ```ts
@@ -51,13 +63,14 @@ const form = new FormModel(schema, {
 
 ### Properties
 
-| Property      | Type            | Description                                                 |
-| ------------- | --------------- | ----------------------------------------------------------- |
-| `fields`      | `FormFields<T>` | Map of field name → `FormFieldModel`                        |
-| `valid`       | `boolean`       | `true` when all fields pass validation                      |
-| `submitting`  | `boolean`       | `true` while `handleSubmit` is in-flight                    |
-| `submitted`   | `boolean`       | `true` after the first successful submit                    |
-| `submitError` | `unknown`       | Last error thrown by `handleSubmit` (narrow before reading) |
+| Property         | Type            | Description                                                 |
+| ---------------- | --------------- | ----------------------------------------------------------- |
+| `fields`         | `FormFields<T>` | Map of field name → `FormFieldModel`                        |
+| `valid`          | `boolean`       | `true` when all fields pass validation                      |
+| `submitting`     | `boolean`       | `true` while `handleSubmit` is in-flight                    |
+| `submitted`      | `boolean`       | `true` after the first successful submit                    |
+| `submitError`    | `unknown`       | Last error thrown by `handleSubmit` (narrow before reading) |
+| `invalidSubmits` | `number`        | Count of submits that ended with a field in error           |
 
 ### Methods
 
@@ -78,11 +91,11 @@ form.setSubmitError(e); // set or clear (pass undefined) the submit error
 
 1. Ignores the event entirely if a submit is already in flight
 2. Clears `submitError` and `submitted`
-3. Calls `form.validate()` — if invalid, stops here
+3. Calls `form.validate()` — if invalid, increments `invalidSubmits` and stops here
 4. Sets `submitting = true`
 5. Calls `handleSubmit(form.toJSON())`
 6. On success: sets `submitted = true`
-7. On error: stores the error in `submitError`, then calls `handleError` if given, otherwise `console.error`s it
+7. On error: stores the error in `submitError`, increments `invalidSubmits` if a field has an error set, then calls `handleError` if given, otherwise `console.error`s it
 8. Finally: sets `submitting = false`
 
 ### Handling submit errors

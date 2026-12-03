@@ -141,6 +141,9 @@ export class TableModel {
   private givenLoading = false;
   private givenError: unknown = undefined;
 
+  /** Narrows a whole-list lazy's rows — see {@link TableConfig.select}. */
+  private select: ((rows: RowData[]) => RowData[]) | undefined;
+
   // Re-derives factory columns once data exists; see activate().
   private columnsReactionDisposer: IReactionDisposer | undefined;
 
@@ -931,6 +934,8 @@ export class TableModel {
     if (config?.data && !Array.isArray(config.data)) {
       this.binding = config.data;
     }
+    this.select = config?.select;
+    assertSelectable(this.select, config?.data);
 
     makeObservable<
       this,
@@ -942,6 +947,7 @@ export class TableModel {
       | "binding"
       | "givenLoading"
       | "givenError"
+      | "select"
       | "identityIds"
       | "nextIdentityId"
       | "identityId"
@@ -997,6 +1003,8 @@ export class TableModel {
       givenLoading: observable,
       givenError: observableRef,
       setStatus: actionBound,
+      select: observableRef,
+      setSelect: actionBound,
 
       // Memoization behind `rowIds`, not state: a WeakMap keyed by row and a counter. Neither is
       // observable, and `identityId` only ever fills a gap in the map.
@@ -1129,7 +1137,8 @@ export class TableModel {
         () => {
           const binding = this.binding;
           if (typeof binding === "function") return binding();
-          return isLazy(binding) ? binding.value : undefined;
+          if (!isLazy(binding) || !binding.value) return undefined;
+          return this.select ? this.select(binding.value) : binding.value;
         },
         // `undefined` means nothing has arrived — or that the dataset is a plain array, which is
         // applied outright and has no binding to read. Either way it is not an empty dataset, so
@@ -1137,7 +1146,12 @@ export class TableModel {
         (next) => {
           if (next) this.applyRows(next);
         },
-        { fireImmediately: true },
+        // Same rows in the same order is the same dataset, however it was rebuilt: a getter or a
+        // `select` that filters afresh each run would otherwise push every computed built on `rows`
+        // through a recompute for nothing. An edit inside a row needs no new array to show — cells
+        // read the row's observables directly. A lazy's own `value` is one array for its lifetime,
+        // which the identity check at the top of the comparison settles without walking it.
+        { fireImmediately: true, equals: compareShallow },
       );
     }
 
@@ -1266,12 +1280,25 @@ export class TableModel {
     // whole operation. An array clears the binding — there is nothing to read through — and is
     // applied outright.
     if (Array.isArray(data)) {
+      assertSelectable(this.select, data);
       this.binding = undefined;
       this.applyRows(data);
       return;
     }
     if (data === this.binding) return;
+    assertSelectable(this.select, data);
     this.binding = data;
+  }
+
+  /**
+   * Replace the function that narrows the lazy's rows — see {@link TableConfig.select}. `useTable`
+   * calls this every render, so an inline arrow stays current; a result equal to the last one, row
+   * for row, changes nothing.
+   */
+  setSelect(select: ((rows: RowData[]) => RowData[]) | undefined): void {
+    if (select === this.select) return;
+    assertSelectable(select, this.binding);
+    this.select = select;
   }
 
   /** Drop the model's reactions. Pairs with `activate`. */
@@ -1951,3 +1978,21 @@ export class TableModel {
     return Math.floor((y - extra) / rowHeight);
   }
 }
+
+/**
+ * `select` narrows a whole-list lazy and nothing else. A paged lazy's loaded pages aren't its
+ * dataset, so filtering them would quietly misreport it; an array or a getter is the caller's own
+ * to filter before handing over. Both are mistakes at the call site, so they throw rather than
+ * have `select` silently do nothing.
+ */
+const assertSelectable = (select: unknown, data: unknown): void => {
+  if (!select || data === undefined) return;
+  if (isPaged(data)) {
+    throw new Error("Table `select` can't narrow a paged lazy — narrow it with `query` instead.");
+  }
+  if (!isLazy(data)) {
+    throw new Error(
+      "Table `select` needs a lazy for `data` — filter an array or a getter yourself.",
+    );
+  }
+};

@@ -1,3 +1,4 @@
+import { runInAction } from "mobx";
 import { useEffect, useRef } from "react";
 import { TableModel } from "./table.model";
 import type { RowData, UseTableConfig } from "./table.types";
@@ -5,8 +6,8 @@ import type { RowData, UseTableConfig } from "./table.types";
 /**
  * Creates a `TableModel` that lives as long as the component.
  *
- * The config is read once, at construction — with three exceptions: `data`, `loading` and `error`
- * are kept in sync, because a route's params can change without remounting the page (same component
+ * The config is read once, at construction — with four exceptions: `data`, `select`, `loading` and
+ * `error` are kept in sync, because a route's params can change without remounting the page (same component
  * type at the same tree position), and a table that ignored the new data would keep rendering the
  * previous org's rows.
  *
@@ -20,6 +21,9 @@ import type { RowData, UseTableConfig } from "./table.types";
  * describing itself and `loading` / `error` are ignored. The other two shapes carry no such story,
  * which is what those props are for — pass what your fetching already knows and the table derives
  * `loading`, `error` and `isEmpty` from it just the same.
+ *
+ * `select` narrows a lazy's rows while leaving the lazy to describe the request — one org's list
+ * shown as status tabs, say. It can be an inline arrow; see {@link TableConfig.select}.
  *
  * Everything else (`columns`, `getRowId`, `onStateChange`) is captured at construction; change them
  * through the model (`setColumns`/`addColumn`/`removeColumn`, `applyState`) rather than by
@@ -38,11 +42,23 @@ export const useTable = <T>(config?: UseTableConfig<T>): TableModel => {
   const data = config?.data;
   const appliedData = useRef(data);
 
+  // `select` lands with `data`, in one action: a route change usually swaps both (a new org's lazy,
+  // a new tab's filter), and applied apart the rows reaction would run once against a mismatched pair.
+  // Set every render it changes, which for an inline arrow is every render — cheap, because the model
+  // only takes a result that differs from the last one.
+  const select = config?.select as ((rows: RowData[]) => RowData[]) | undefined;
   useEffect(() => {
-    if (data === appliedData.current) return;
-    appliedData.current = data;
-    table.setData((data ?? []) as RowData[]);
-  }, [table, data]);
+    runInAction(() => {
+      // `select` first when it goes away, `data` first when it arrives: either way the pair is never
+      // checked half-swapped (a select against the array that replaced its lazy, say).
+      if (!select) table.setSelect(undefined);
+      if (data !== appliedData.current) {
+        appliedData.current = data;
+        table.setData((data ?? []) as RowData[]);
+      }
+      if (select) table.setSelect(select);
+    });
+  }, [table, data, select]);
 
   // Mirrored rather than read once: these are ordinary React values that change between renders,
   // and the model is where every state derived from them is computed. Written in an effect so the

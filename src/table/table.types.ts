@@ -74,6 +74,29 @@ export interface TableConfig<T> {
    */
   data?: T[] | (() => T[]) | LazyArray<T> | LazyPages<T, TableQuery>;
   /**
+   * Narrow a lazy's rows before the table sees them — the rows are derived, the request isn't.
+   *
+   * For one fetched list shown several ways: status tabs over an org's list, say, where each tab is
+   * the same request filtered differently.
+   *
+   * ```ts
+   * useTable({ data: $studies.byOrg({ orgId }), select: (rows) => rows.filter((s) => s.status === status) });
+   * ```
+   *
+   * `data` stays the lazy, so `table.lazy` and everything it carries (`loading`, `error`, `fetching`,
+   * `reload()`) still describe the request. Only the rows go through `select`.
+   *
+   * Tracked by MobX like a computed: it re-runs when the lazy's contents change, or any observable it
+   * reads does (a row's `status`, say). `useTable` keeps it current every render, so it can close over
+   * props and route params. No memoising needed: the table only takes the result if it differs from the
+   * last one, by row identity and order, so an inline arrow re-filters cheaply and changes nothing.
+   *
+   * **Only with a whole-list lazy.** Not a paged one: filtering the loaded pages isn't filtering the
+   * dataset — narrow those with `query`. Not an array or a getter either: filter those yourself. Both
+   * throw.
+   */
+  select?: (rows: T[]) => T[];
+  /**
    * Who narrows and orders the rows: this table, or whatever produced them.
    *
    * `"client"` (the default) is the fully-loaded table — it sorts and filters the rows it holds.
@@ -276,12 +299,18 @@ export interface TableStatus {
  * `loading` or `error` is a contradiction rather than a preference. Expressed as a union so it is a
  * compile error rather than a prop that silently does nothing: passing both tells you at the call
  * site, which is where the mistake is.
+ *
+ * `select` gets its own arm for the same reason: it only means something over a whole-list lazy, so
+ * it is a compile error beside a paged lazy, an array or a getter.
  */
 export type UseTableConfig<T> =
-  | (TableConfig<T> & { data?: LazyArray<T> | LazyPages<T, TableQuery> } & {
+  | (TableConfig<T> & { data: LazyArray<T> & { loadMore?: never } } & {
       [K in keyof TableStatus]?: never;
     })
-  | (TableConfig<T> & { data?: T[] | (() => T[]) } & TableStatus);
+  | (TableConfig<T> & { data?: LazyArray<T> | LazyPages<T, TableQuery>; select?: never } & {
+      [K in keyof TableStatus]?: never;
+    })
+  | (TableConfig<T> & { data?: T[] | (() => T[]); select?: never } & TableStatus);
 
 /**
  * Everything a server needs in order to answer for this table: which rows, in what order.

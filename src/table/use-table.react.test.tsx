@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import type { TableModel } from "./table.model";
 import type { RowData, UseTableConfig } from "./table.types";
 import { useTable } from "./use-table";
+import { lazyArray } from "../lazy/lazy";
 
 const makeRows = (count: number, tag = "a"): RowData[] =>
   Array.from({ length: count }, (_, i) => ({ id: i, name: `${tag}-${i}` }));
@@ -102,5 +103,48 @@ describe("useTable", () => {
     await unmount();
     runInAction(() => source.set(makeRows(9)));
     expect(model.rows).toHaveLength(2);
+  });
+});
+
+describe("useTable select", () => {
+  const status = (s: string) => (rows: RowData[]) => rows.filter((row) => row.status === s);
+  const makeLazy = (rows: RowData[]) => lazyArray(() => Promise.resolve(rows), { deep: false });
+  const all = [
+    { id: 1, status: "active" },
+    { id: 2, status: "archived" },
+  ];
+
+  test("an inline selector tracks the latest render's closure", async () => {
+    const lazy = makeLazy(all);
+    let tab = "active";
+    const { table, render } = await mount({ data: lazy, select: (rows) => status(tab)(rows) });
+    await act(async () => {
+      await lazy.getOrLoad();
+    });
+    expect(table().rows.map((row) => row.id)).toEqual([1]);
+
+    tab = "archived";
+    await render({ data: lazy, select: (rows) => status(tab)(rows) });
+    expect(table().rows.map((row) => row.id)).toEqual([2]);
+    expect(table().lazy).toBe(lazy);
+  });
+
+  test("swapping data and select together, then dropping select", async () => {
+    const first = makeLazy(all);
+    const second = makeLazy([{ id: 9, status: "archived" }, ...all]);
+    const { table, render } = await mount({ data: first, select: status("active") });
+    await act(async () => {
+      await first.getOrLoad();
+    });
+
+    await render({ data: second, select: status("archived") });
+    await act(async () => {
+      await second.getOrLoad();
+    });
+    expect(table().rows.map((row) => row.id)).toEqual([9, 2]);
+
+    // Dropping select while moving to an array must not trip the lazy-only check.
+    await render({ data: makeRows(1) });
+    expect(table().rows).toHaveLength(1);
   });
 });

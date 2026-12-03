@@ -169,15 +169,37 @@ The dependency is **type-only**: `table` imports `LazyArray` as a type and never
 Reading `value` is what marks the lazy observed and starts the fetch — which works even before there
 is a value, so the table binding drives the first load.
 
-A getter still works when the rows are _derived_ rather than handed over:
+#### Derived rows: `select`
+
+When the rows are _derived_ from a lazy — one org's list shown as status tabs, one request filtered
+per tab — keep handing over the lazy, and narrow its rows with `select`:
 
 ```tsx
-useTable({ data: () => store.all.value?.filter(isActive) ?? [], getRowId: (s) => s.id });
+useTable({
+  data: $studies.byOrg({ orgId }),
+  select: (rows) => rows.filter((study) => study.status === status),
+});
 ```
 
-That produces a new array on each load, so `setData` re-applies the dataset — fine, because with
-`getRowId` selection is intersected rather than cleared. It carries no loading information, though,
-so `table.loading` stays `false`.
+The rows are derived; the request isn't. `table.lazy` is still the lazy, so `loading`, `error`,
+`isEmpty`, a refresh button and anything watching `fetching` keep working exactly as without
+`select`. A load whose rows all select away is a settled empty result, not a load.
+
+`select` is tracked like a computed: it re-runs on a load, and when any observable it reads changes —
+a study's `status` flipping moves it between tabs without a refetch. `useTable` keeps it current on
+every render, so it can close over props and route params, and **it doesn't need memoising**: the
+table only takes a result that differs from the last one by row identity or order, so an inline
+arrow re-filters cheaply and changes nothing downstream.
+
+It goes with a whole-list lazy only. Beside a paged lazy it would filter the loaded pages rather than
+the dataset — narrow those with `query`. Beside an array or a getter there is no request to keep
+describing — filter those yourself. Either is a compile error through `useTable`, and throws on a
+`TableModel` built directly.
+
+A getter (`data: () => store.activeRows`) still works for rows derived from something that isn't a
+lazy. It carries no loading information, so `table.loading` stays `false` unless you pass
+[`loading` and `error`](#controlled-the-same-states-without-a-lazy). Like `select`, a getter that
+rebuilds an equal array — same rows, same order — leaves the table alone.
 
 (`table.loading` and `table.error` are the table's own state, unrelated to any property on a lazy —
 the table reads `value`, `fetching` and `error` off the source and derives the rest.)

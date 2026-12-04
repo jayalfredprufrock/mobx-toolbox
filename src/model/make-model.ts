@@ -1,6 +1,9 @@
 import {
   action,
+  computed,
   makeObservable,
+  observable,
+  untracked,
   observableRef,
   runInAction,
   toJS,
@@ -63,6 +66,32 @@ export const serializeKey = (values: readonly unknown[]): string | number =>
  */
 export const LOADED_AT = Symbol("loadedAt");
 
+/** Per-instance raw payloads of nested fields, keyed by field — what `toJSON` serializes from. */
+const NESTED_RAW = Symbol("nestedRaw");
+
+/**
+ * The property names an embedded schema node can carry — through an array's items and any union
+ * member (a nullable object is a union with null) — so `toJSON` emits the embedded shape exactly.
+ */
+function embeddedKeys(node: any): Set<string> {
+  const names = new Set<string>();
+  const walk = (n: any): void => {
+    if (!n || typeof n !== "object") return;
+    if (n.type === "object" && n.properties)
+      for (const k of Object.keys(n.properties)) names.add(k);
+    if (n.items) walk(n.items);
+    if (Array.isArray(n.anyOf)) n.anyOf.forEach(walk);
+  };
+  walk(node);
+  return names;
+}
+
+/** The schema node for `field`, across every variant that declares it. */
+function fieldSchemas(schema: ModelSchema, field: string): unknown[] {
+  const objects = T.IsUnion(schema) ? flattenVariants(schema) : [schema];
+  return objects.map((o) => o.properties[field]).filter((n) => n !== undefined);
+}
+
 /**
  * Internal: a static method listing the keys `cache` is holding strongly. For tests, which can't
  * observe retention through garbage collection; not part of the public API.
@@ -117,6 +146,89 @@ export type FieldAnnotations<S extends ModelSchema> = Partial<
   Record<FieldName<S>, AnnotationMapEntry>
 >;
 
+/**
+ * A model class a schema field can be nested as. Structural, so any generated model class — or a
+ * subclass of one — fits; whether its payload matches the field is checked separately, by
+ * {@link NestedMustFit}, where the field is in view.
+ */
+export type NestedModelClass = { new (data: any): object; readonly keys: unknown };
+
+/** Schema fields mapped to the model class each one is instantiated as. */
+export type NestedSpec<S extends ModelSchema> = Partial<Record<FieldName<S>, NestedModelClass>>;
+
+/** What `Cfg` declared for `nested`, or `{}`. */
+type NestedOf<Cfg> = Cfg extends { nested: infer N } ? N : {};
+
+/**
+ * A field's type with its payload swapped for the nested model's instance. Distributes over the
+ * field's own union, so `null` and `undefined` pass through and an array of payloads becomes an
+ * array of instances.
+ */
+type SwapField<F, M> = M extends new (...args: any[]) => infer I
+  ? F extends readonly any[]
+    ? I[]
+    : F extends null | undefined
+      ? F
+      : I
+  : F;
+
+/**
+ * The resource as an instance sees it: every nested field holds its model rather than its payload.
+ * Homomorphic, so optional and readonly modifiers survive; distributes over a union's variants; and
+ * a model that nests nothing gets `R` back untouched, so it pays nothing for the feature.
+ */
+type WithNested<R, N> = [keyof N] extends [never]
+  ? R
+  : R extends any
+    ? { [P in keyof R]: P extends keyof N ? SwapField<R[P], N[P]> : R[P] }
+    : never;
+
+/** A field's type across every variant that declares it. */
+type FieldType<S extends ModelSchema, F> =
+  Resource<S> extends infer R
+    ? R extends any
+      ? F extends keyof R
+        ? R[F]
+        : never
+      : never
+    : never;
+
+/** The payload one element of a nested field carries: arrays and nullability unwrapped. */
+type NestedPayload<F> = NonNullable<F> extends readonly (infer E)[] ? E : NonNullable<F>;
+
+/** The nested fields whose payload the named model cannot be built from. */
+type MisfitNested<S extends ModelSchema, N> = {
+  [F in keyof N]-?: N[F] extends new (data: infer D) => any
+    ? [NestedPayload<FieldType<S, F>>] extends [D]
+      ? never
+      : F
+    : F;
+}[keyof N];
+
+/**
+ * Rejects a `nested` entry whose field payload is not what the model's constructor accepts — an
+ * embedded summary nested as the full model, say. Instantiating a partial payload through the full
+ * model's identity map would wipe the fields it lacks on the one shared instance; declare a model
+ * for the shape the endpoint actually embeds instead.
+ *
+ * Checked inside the `nested` slot rather than as a top-level brand, so the error lands on the
+ * offending entry instead of the whole `makeModel` call.
+ */
+type NestedMustFit<S extends ModelSchema, Cfg> = Cfg extends { nested: infer N }
+  ? [MisfitNested<S, N>] extends [never]
+    ? unknown
+    : {
+        nested: {
+          [F in keyof N]: F extends MisfitNested<S, N>
+            ? {
+                /** The name is the message: this field's payload cannot build this model. */
+                readonly __payloadDoesNotFitThisModel: F;
+              }
+            : N[F];
+        };
+      }
+  : unknown;
+
 /** The identity-key names as a string union — `never` for a model that declared no identity. */
 type KeyName<K> = K extends readonly (infer Name)[] ? Name & string : never;
 
@@ -127,7 +239,9 @@ type KeyName<K> = K extends readonly (infer Name)[] ? Name & string : never;
  * — changing one locally would leave the instance filed under its old key, so `peek` and
  * `instantiate` would hand back a record whose id disagrees with theirs.
  */
-type ObjectPatch<S extends ModelSchema, K> = Partial<Omit<Resource<S>, KeyName<K>>>;
+type ObjectPatch<S extends ModelSchema, K, Cfg> = Partial<
+  Omit<Resource<S>, KeyName<K> | keyof NestedOf<Cfg>>
+> & { [F in keyof NestedOf<Cfg>]?: never };
 
 /**
  * What `updateData` accepts on a union model, resolved against the *narrowed* instance.
@@ -308,6 +422,16 @@ export interface ModelConfig<S extends ModelSchema, K> {
    */
   annotations?: FieldAnnotations<S>;
   /**
+   * Schema fields that embed another resource, and the model each is instantiated as. The field
+   * then reads as that model — `post.author` is a `User` — while `setData`, `toJSON` and the
+   * constructor keep taking and giving the payload. A model with `keys` is reached through
+   * `instantiate`, so the embedded record is the same instance every other load of it holds.
+   *
+   * The field's payload must be what the model is built from; an embedded summary needs a model of
+   * its own. Nested fields cannot be patched with `updateData` — edit the nested model itself.
+   */
+  nested?: NestedSpec<S>;
+  /**
    * Fetch one record. Exposed as the static `Model.get(params)`, which returns the identity-mapped
    * instance, and used to derive the instance's `reload()` — so the endpoint is declared once.
    */
@@ -398,7 +522,7 @@ type ModelMethods<K, Cfg> = (Cfg extends { get: infer F }
 // below are parameterized by the resolved resource `R` rather than the schema.
 type ModelInstance<S extends ModelSchema, K, Cfg> = ModelInstanceOf<[Resource<S>], S, K, Cfg>;
 type ModelInstanceOf<X, S extends ModelSchema, K, Cfg> = X extends [infer R]
-  ? R & ModelInstanceMembers<S, K, Cfg>
+  ? WithNested<R, NestedOf<Cfg>> & ModelInstanceMembers<S, K, Cfg>
   : never;
 type ModelInstanceMembers<S extends ModelSchema, K, Cfg> = {
   setData(data: Resource<S>): void;
@@ -413,7 +537,7 @@ type ModelInstanceMembers<S extends ModelSchema, K, Cfg> = {
    *
    * Identity keys are not patchable; a key change is a different record, not an edit to this one.
    */
-  updateData(patch: ObjectPatch<S, K>): void;
+  updateData(patch: ObjectPatch<S, K, Cfg>): void;
   toJSON(): Resource<S>;
   buildParams(): KeyShape<S, K>;
 } & ModelMethods<K, Cfg>;
@@ -571,6 +695,58 @@ function createModelClass(
       );
     }
   }
+
+  // Nested fields, checked here for the same reason annotations are. Each is an accessor over a raw
+  // payload rather than an annotated field, so it cannot also take an annotation, and it can be
+  // neither an identity key nor the discriminator — both are read as plain values.
+  const nestedSpec = (config?.nested ?? {}) as Record<string, any>;
+  const nestedKeys = Object.keys(nestedSpec);
+  const nestedShape = new Map<string, Set<string>>();
+  for (const key of nestedKeys) {
+    const Child = nestedSpec[key];
+    if (!propertyNames.includes(key)) {
+      throw new Error(
+        `[makeModel] nested names "${key}", which is not a field of this schema. ` +
+          `Known fields: ${propertyNames.join(", ")}.`,
+      );
+    }
+    if (typeof Child !== "function") {
+      throw new Error(
+        `[makeModel] nested "${key}" is ${String(Child)}, not a model class. If the two models ` +
+          `import each other, the import cycle left it undefined here.`,
+      );
+    }
+    if (key in fieldAnnotations || keys.includes(key)) {
+      throw new Error(
+        `[makeModel] "${key}" is nested, so it cannot also be an identity key or take an annotation.`,
+      );
+    }
+    const shape = new Set<string>();
+    for (const node of fieldSchemas(schema, key)) for (const k of embeddedKeys(node)) shape.add(k);
+    nestedShape.set(key, shape);
+  }
+  const plainNames = propertyNames.filter((key) => !(key in nestedSpec));
+
+  /** A payload as its nested model: the identity-mapped instance when the model has keys. */
+  const wrapNested = (Child: any, raw: any): any => {
+    const one = (item: any) =>
+      item == null ? item : Array.isArray(Child.keys) ? Child.instantiate(item) : new Child(item);
+    return Array.isArray(raw) ? raw.map(one) : one(raw);
+  };
+
+  /**
+   * A nested value back to the embedded payload: what the nested model holds now, for every field
+   * the embedded shape declares, and the raw payload for anything the model does not carry. So it
+   * is current where the model knows better and never grows or loses a field the schema declares.
+   */
+  const unwrapNested = (key: string, raw: any, model: any): any => {
+    if (model == null || raw == null) return toJS(raw);
+    if (Array.isArray(raw)) return raw.map((item, i) => unwrapNested(key, item, model[i]));
+    const current = model.toJSON();
+    const out: Record<string, any> = { ...toJS(raw) };
+    for (const k of nestedShape.get(key)!) if (current[k] !== undefined) out[k] = current[k];
+    return out;
+  };
 
   const versionKey = config?.versionKey as string | undefined;
   if (versionKey !== undefined && !propertyNames.includes(versionKey)) {
@@ -817,7 +993,7 @@ function createModelClass(
       // stays reactive even when it switches the active variant. Foreign-variant
       // fields sit as `undefined`; TypeScript hides them, and `toJSON` cleans them out.
       const annotations: Record<string, any> = {};
-      for (const key of propertyNames) {
+      for (const key of plainNames) {
         Object.defineProperty(this, key, {
           value: (data as any)[key],
           enumerable: true,
@@ -836,6 +1012,34 @@ function createModelClass(
         configurable: true,
         enumerable: false,
       });
+
+      // Each nested field is an accessor over a raw box. The getter is a kept-alive computed, so the
+      // payload becomes a model once per payload rather than once per read; `untracked`, so it
+      // depends on this record's payload alone — never on the nested model's own fields, which would
+      // also leave that model holding a reference back to this one. The setter writes the box,
+      // which is what lets `setData` assign every field the same way.
+      if (nestedKeys.length > 0) {
+        const raws: Record<string, any> = {};
+        for (const key of nestedKeys) {
+          const Child = nestedSpec[key];
+          const box = observable.box((data as any)[key], { deep: false });
+          const model = computed(
+            () => {
+              const raw = box.get();
+              return untracked(() => wrapNested(Child, raw));
+            },
+            { keepAlive: true },
+          );
+          raws[key] = box;
+          Object.defineProperty(this, key, {
+            get: () => model.get(),
+            set: (value: any) => box.set(value),
+            enumerable: true,
+            configurable: true,
+          });
+        }
+        Object.defineProperty(this, NESTED_RAW, { value: raws, enumerable: false });
+      }
 
       makeObservable(this, { ...annotations, setData: action });
     }
@@ -887,6 +1091,12 @@ function createModelClass(
       // notify observers of that torn state.
       const patchKeys = Object.keys(patch);
       for (const key of patchKeys) {
+        if (key in nestedSpec) {
+          throw new Error(
+            `[updateData] "${key}" is a nested model and cannot be patched here: patching its payload ` +
+              `would push a local edit into the one shared instance. Edit the nested model itself.`,
+          );
+        }
         if (identifying(key)) {
           throw new Error(
             `[updateData] "${key}" identifies which record this is and cannot be patched. ` +
@@ -922,7 +1132,10 @@ function createModelClass(
       const names = variant ? Object.keys(variant.properties) : propertyNames;
       const snapshot = names.reduce(
         (obj, key) => {
-          if (data[key] !== undefined) obj[key] = toJS(data[key]);
+          if (key in nestedSpec) {
+            const raw = data[NESTED_RAW][key].get();
+            if (raw !== undefined) obj[key] = unwrapNested(key, raw, data[key]);
+          } else if (data[key] !== undefined) obj[key] = toJS(data[key]);
           return obj;
         },
         {} as Record<string, any>,
@@ -1121,24 +1334,30 @@ function createModelClass(
 // makeModel
 // -----------------------------------------------------------------------------
 
+/** The class a configured `makeModel` returns, by schema kind. */
+type ConfiguredModel<S extends ModelSchema, K, Cfg> = S extends T.TObject
+  ? ModelConstructor<S, K, Cfg>
+  : S extends TDiscriminatedUnion<string, UnionMember[]>
+    ? UnionModelConstructor<S, DiscriminatorOf<S>, K, Cfg>
+    : never;
+
 // No config means no identity, which is exactly what `keys: false` declares — so it resolves to the
 // same `false` rather than being a rule of its own.
 export function makeModel<S extends T.TObject>(schema: S): ModelConstructor<S, false, {}>;
-export function makeModel<S extends T.TObject, K extends KeySpec<S>, Cfg extends ModelConfig<S, K>>(
-  schema: S,
-  config: Cfg & { keys: K } & ParamsMustBeKeys<S, K, Cfg>,
-): ModelConstructor<S, K, Cfg>;
 export function makeModel<S extends TDiscriminatedUnion<string, UnionMember[]>>(
   schema: S,
 ): UnionModelConstructor<S, DiscriminatorOf<S>, false, {}>;
+// One signature for both schema kinds, not one each: a call matching no overload is reported
+// against the *last* one, so a mistake in an object model's config surfaced as the union overload's
+// complaint about the schema. With a single candidate the error lands on the offending entry.
 export function makeModel<
-  S extends TDiscriminatedUnion<string, UnionMember[]>,
+  S extends ModelSchema,
   K extends KeySpec<S>,
   Cfg extends ModelConfig<S, K>,
 >(
   schema: S,
-  config: Cfg & { keys: K } & ParamsMustBeKeys<S, K, Cfg>,
-): UnionModelConstructor<S, DiscriminatorOf<S>, K, Cfg>;
+  config: Cfg & { keys: K } & ParamsMustBeKeys<S, K, Cfg> & NestedMustFit<S, Cfg>,
+): ConfiguredModel<S, K, Cfg>;
 // Not generic: checking the overloads against a generic implementation
 // signature relates `ModelConfig<S, …>` generically, through TypeBox's `Static` — expensive.
 export function makeModel(schema: ModelSchema, config?: ModelConfig<any, any>): any {
@@ -1178,8 +1397,16 @@ type Variants<Self, R> = R extends any ? Self & R : never;
 // The members a union model adds. An interface (not a type-alias literal) so the
 // polymorphic `this` in `is`/`as` is allowed; at a call site `this` resolves to
 // the full instance, so the guard reveals the variant's fields on it.
-interface UnionModelMembers<R, D extends keyof R, K, FN extends PropertyKey, KS> {
-  setData(data: R): void;
+interface UnionModelMembers<
+  R,
+  Raw,
+  D extends keyof R & keyof Raw,
+  K,
+  FN extends PropertyKey,
+  KS,
+  NK extends PropertyKey = never,
+> {
+  setData(data: Raw): void;
   /**
    * Apply a partial, purely local edit — every field in one action. Local only: no endpoint, no
    * `updated` event, and no load-stamp refresh (see the note on the single-object form).
@@ -1196,7 +1423,7 @@ interface UnionModelMembers<R, D extends keyof R, K, FN extends PropertyKey, KS>
    * The discriminator is not patchable: changing variant replaces the whole record, so it goes
    * through `setData`. Identity keys are not patchable either.
    */
-  updateData(patch: UnionPatchOf<FN, D, K, this>): void;
+  updateData(patch: UnionPatchOf<FN, D | NK, K, this>): void;
   /**
    * The record as plain data, with any field outside its current variant stripped.
    *
@@ -1204,7 +1431,7 @@ interface UnionModelMembers<R, D extends keyof R, K, FN extends PropertyKey, KS>
    * yields that variant alone rather than the whole union — `payment.as("card")?.toJSON().digits`
    * compiles, where the un-narrowed `payment.toJSON().digits` correctly does not.
    */
-  toJSON(): VariantOfR<R, D, this>;
+  toJSON(): VariantOfR<Raw, D, this>;
   buildParams(): KS;
   /** Type guard: true when the discriminator equals `value`, revealing that variant's fields on this same instance. */
   is<V extends R[D]>(value: V): this is this & VariantFields<R, D, V>;
@@ -1241,9 +1468,12 @@ type UnionModelInstance<
   K,
   Cfg,
 > = UnionInstanceOf<[Resource<S>], D, K, Cfg, FieldName<S>, KeyShape<S, K>>;
-type UnionInstanceOf<X, D, K, Cfg, FN extends PropertyKey, KS> = X extends [infer R]
-  ? SharedFields<R> & UnionModelMembers<R, D & keyof R, K, FN, KS> & ModelMethods<K, Cfg>
+type UnionInstanceOf<X, D, K, Cfg, FN extends PropertyKey, KS> = X extends [infer Raw]
+  ? UnionInstanceFrom<WithNested<Raw, NestedOf<Cfg>>, Raw, D, K, Cfg, FN, KS>
   : never;
+type UnionInstanceFrom<R, Raw, D, K, Cfg, FN extends PropertyKey, KS> = SharedFields<R> &
+  UnionModelMembers<R, Raw, D & keyof R & keyof Raw, K, FN, KS, keyof NestedOf<Cfg>> &
+  ModelMethods<K, Cfg>;
 
 export type UnionModelConstructor<S extends UnionSchema, D extends keyof Resource<S>, K, Cfg> = {
   new (data: Resource<S>): UnionModelInstance<S, D, K, Cfg>;

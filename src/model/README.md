@@ -13,7 +13,7 @@ import * as T from "typebox";
 
 ## Defining a model
 
-`makeModel(schema, config?)` returns a class whose constructor accepts raw data and an optional store reference. Every property defined in the schema becomes an `observableRef` field, which `annotations` can override per field — see [Field observability](#field-observability).
+`makeModel(schema, config?)` returns a class whose constructor accepts raw data and an optional store reference. Every property defined in the schema becomes an `observableRef` field, which `annotations` can override per field — see [Field observability](#field-observability). A field embedding another resource can read as that resource's model instead — see [Nested resources](#nested-resources--nested).
 
 ```ts
 const UserSchema = T.Object({
@@ -474,6 +474,68 @@ from inside a constructor. For a union, any variant's fields may be named, not j
 This is also the _only_ way to change a schema field's annotation. Mobx forbids re-annotating, so a
 subclass calling `makeObservable` for a field the base already annotated throws; a subclass
 annotates only the members it [adds itself](#extending-via-subclass).
+
+### Nested resources — `nested`
+
+When a payload embeds another resource, name the field in `nested` and it reads as that resource's
+model:
+
+```ts
+const PostSchema = T.Object({
+  id: T.Number(),
+  author: UserSchema,
+  reviewer: T.Union([UserSchema, T.Null()]),
+  tags: T.Array(TagSchema),
+});
+
+export class Post extends makeModel(PostSchema, {
+  keys: ["id"],
+  nested: { author: User, reviewer: User, tags: Tag },
+}) {}
+
+post.author; // User — subclass members included
+post.reviewer; // User | null
+post.tags; // Tag[]
+```
+
+- **A nested model with `keys` is identity-mapped.** `post.author` is the same instance as
+  `User.peek({ id })` and every other load of that user. Loading the post applies the embedded
+  payload to that instance — `versionKey` included — so anything observing the user updates. A
+  nested model without `keys` gets a fresh instance per payload.
+- **Built once per payload.** The nested model is made when the post's payload arrives, not on each
+  read, and the post depends on its own payload alone: the user changing never re-runs anything on
+  the post.
+- **Payloads in and out stay payloads.** The constructor, `instantiate` and `setData` take the
+  embedded payload; `toJSON` gives it back in the embedded shape, taking each field from the nested
+  model where it has one — so an edit made to the user shows in `post.toJSON()`.
+- **Optional, nullable and array fields** carry through: `null` and `undefined` stay as they are, and
+  an array of payloads becomes an array of models.
+- **A nested field can't be patched with `updateData`.** Patching the payload would push a local edit
+  into the one shared instance. Edit the nested model itself — `post.author.updateData(...)` — or
+  replace the post's whole record with `setData`.
+
+**The embedded payload must be what the model is built from.** Endpoints often embed a _summary_ —
+`{ id, name }` where the user's own endpoint returns everything. Instantiating that through the full
+model would wipe the fields it lacks on the shared instance, so it doesn't compile; the error lands on
+the `nested` entry. Declare a model for the shape the endpoint actually embeds — it gets its own
+identity map, so it never overwrites the full one:
+
+```ts
+const UserSummary = makeModel(UserSummarySchema, { keys: ["id"] });
+makeModel(PostSchema, { keys: ["id"], nested: { author: UserSummary } });
+```
+
+Things to know:
+
+- **Two models can't nest each other.** Each class would appear in the other's base expression,
+  which TypeScript rejects. If an import cycle leaves the nested class `undefined` when the model is
+  built, `makeModel` throws saying so.
+- **A detached instance shares its nested models.** `new Post(data)` is not identity-mapped itself,
+  but its `author` still goes through `User.instantiate`.
+- **Reflection sees the model.** Spreading a post or reading `Object.keys` gives the nested instance,
+  not the payload; use `toJSON()` for the payload.
+- A nested field can't also be an identity key or take an `annotations` entry; either throws when the
+  class is built.
 
 ### `setData` replaces, it does not merge
 

@@ -13,7 +13,7 @@
  */
 import * as T from "typebox";
 import { makeModel } from "./make-model";
-import { useCollection, usePagedCollection } from "./use-collection";
+import { useCollection, usePagedCollection, type UseCollectionOptions } from "./use-collection";
 import type { LazyPageResult } from "../lazy/lazy";
 
 const SurveySchema = T.Object({ id: T.Number(), orgId: T.String(), title: T.String() });
@@ -47,11 +47,14 @@ useCollection(Survey, ({ orgId }, options) => listSurveys({ orgId, ...options })
   params: { orgId },
 });
 
-useCollection(Survey, ({ orgId }, options) => listSurveys({ orgId, ...options }), {
+// Checked outside the call on purpose: against an overloaded call, tsc reports the rejected key on
+// the whole call while tsgo reports it on the key, so a directive placed for one fails the other.
+const trackedOptions: UseCollectionOptions<{ orgId: string }, InstanceType<typeof Survey>> = {
   params: { orgId },
   // @ts-expect-error the hook tracks its params itself
   trackDependencies: true,
-});
+};
+void trackedOptions;
 
 // params plus `discardOnChange`, for a list a param picks rather than filters
 useCollection(Survey, ({ orgId }, options) => listSurveys({ orgId, ...options }), {

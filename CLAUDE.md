@@ -10,6 +10,8 @@ Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.de
 
 - [ ] Run `vp install` after pulling remote changes and before getting started.
 - [ ] Run `vp check` and `vp test` to format, lint, type check and test changes.
+  - `vp check` type checks with `tsgo`; plain `tsc` (e.g. for `--extendedDiagnostics`) should pass too. The two can place an error differently on an overloaded call, so a `@ts-expect-error` against one belongs outside the call — see `src/model/collection-hooks.test-d.ts`.
+  - This is a library: build with `vp pack`, not `vp build`.
 - [ ] Check if there are `vite.config.ts` tasks or `package.json` scripts necessary for validation, run via `vp run <script>`.
 - [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
 

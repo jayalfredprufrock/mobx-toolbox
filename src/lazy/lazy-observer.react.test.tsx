@@ -248,3 +248,144 @@ describe("LazyObserver — errors", () => {
     gate.resolve("second");
   });
 });
+
+describe("LazyObserver — error prop", () => {
+  const failing = (message = "nope") =>
+    lazy<string>(async () => {
+      throw new Error(message);
+    });
+
+  test("a node renders in place of throwing", async () => {
+    const container = await mount(
+      <Boundary>
+        <LazyObserver observe={failing()} error={<span>FAILED</span>}>
+          {(v) => <span>{v}</span>}
+        </LazyObserver>
+      </Boundary>,
+    );
+
+    await act(async () => {});
+    expect(container.textContent).toBe("FAILED");
+  });
+
+  test("the function form receives the error", async () => {
+    const container = await mount(
+      <LazyObserver observe={failing("offline")} error={({ error }) => (error as Error).message}>
+        {(v) => <span>{v}</span>}
+      </LazyObserver>,
+    );
+
+    await act(async () => {});
+    expect(container.textContent).toBe("offline");
+  });
+
+  test("a failed refresh still renders children, not the error", async () => {
+    let calls = 0;
+    const subject = lazy(async () => {
+      if (++calls > 1) throw new Error("offline");
+      return "good data";
+    });
+
+    const container = await mount(
+      <LazyObserver observe={subject} error={<span>FAILED</span>}>
+        {(v) => <span>{v}</span>}
+      </LazyObserver>,
+    );
+    await act(async () => {});
+
+    await act(async () => {
+      await subject.reload().catch(() => {});
+    });
+    expect(container.textContent).toBe("good data");
+  });
+
+  test("a bug thrown by children still reaches the boundary", async () => {
+    const subject = lazy(async () => "data");
+    const Broken = (): never => {
+      throw new Error("render bug");
+    };
+
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const container = await mount(
+      <Boundary>
+        <LazyObserver observe={subject} error={<span>FAILED</span>}>
+          {() => <Broken />}
+        </LazyObserver>
+      </Boundary>,
+    );
+    await act(async () => {});
+    spy.mockRestore();
+
+    expect(container.textContent).toBe("BOUNDARY");
+  });
+
+  test("retry reloads only the failed lazies, shows the placeholder meanwhile, and renders children on success", async () => {
+    let okCalls = 0;
+    const ok = lazy(async () => {
+      okCalls++;
+      return "a";
+    });
+    const gate = deferred<string>();
+    let badCalls = 0;
+    const bad = lazy(() => {
+      badCalls++;
+      return badCalls === 1 ? Promise.reject(new Error("nope")) : gate.promise;
+    });
+
+    let retry!: () => Promise<void>;
+    const container = await mount(
+      <LazyObserver
+        observe={[ok, bad]}
+        placeholder={<span>SPINNER</span>}
+        sustain={false}
+        error={(p) => {
+          retry = p.retry;
+          return <span>FAILED</span>;
+        }}
+      >
+        {(a, b) => <span>{a + b}</span>}
+      </LazyObserver>,
+    );
+    await act(async () => {});
+    expect(container.textContent).toBe("FAILED");
+
+    let retried!: Promise<void>;
+    await act(async () => {
+      retried = retry();
+    });
+    // a lazy clears its error as a request starts, so a retry is a load like any other
+    expect(container.textContent).toBe("SPINNER");
+
+    await act(async () => {
+      gate.resolve("b");
+      await retried;
+    });
+    expect(container.textContent).toBe("ab");
+    expect(okCalls).toBe(1);
+    expect(badCalls).toBe(2);
+  });
+
+  test("retry rejects when the reload fails again, and the error view returns", async () => {
+    const subject = failing();
+    let retry!: () => Promise<void>;
+    const container = await mount(
+      <LazyObserver
+        observe={subject}
+        error={(p) => {
+          retry = p.retry;
+          return <span>FAILED</span>;
+        }}
+      >
+        {(v) => <span>{v}</span>}
+      </LazyObserver>,
+    );
+    await act(async () => {});
+
+    let outcome: unknown;
+    await act(async () => {
+      await retry().catch((e: unknown) => (outcome = e));
+    });
+    expect(outcome).toBeInstanceOf(Error);
+    expect(container.textContent).toBe("FAILED");
+  });
+});

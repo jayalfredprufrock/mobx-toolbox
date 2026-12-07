@@ -13,8 +13,27 @@ type ObserveTuple<O extends LO[]> = {
   [K in keyof O]: InferLazy<O[K]>;
 };
 
+export interface LazyObserverErrorProps {
+  /** The failure, the first one in `observe` order when several lazies failed. */
+  error: unknown;
+  /**
+   * Reload only the lazies that failed, leaving the rest alone. Rejects if any of them fails again,
+   * so an explicit retry can report its own failure — a toast, say. While it runs the observer
+   * shows `placeholder`, as for any load.
+   */
+  retry: () => Promise<void>;
+}
+
 export interface LazyObserverBaseProps {
   placeholder?: React.ReactNode;
+  /**
+   * Render a failure that leaves nothing to show, instead of throwing it to the nearest error
+   * boundary. For a section that should fail in place while the rest of the screen keeps working.
+   *
+   * Only load failures arrive here: a bug thrown while rendering `children` still reaches the
+   * boundary. Omit it to throw as before.
+   */
+  error?: React.ReactNode | ((props: LazyObserverErrorProps) => React.ReactNode);
   /**
    * Hold the `placeholder` back until the wait is long enough to be worth showing, and then keep it
    * up long enough to read — see `useSlowLoading`. On by default, so a fast load renders no
@@ -44,10 +63,11 @@ const NEVER: SlowLoadingOptions = { after: 0, minDuration: 0 };
 const LazyObserverImpl = observer(function LazyObserverImpl(props: {
   observe: LO | LO[];
   placeholder?: React.ReactNode;
+  error?: LazyObserverBaseProps["error"];
   sustain?: boolean | SlowLoadingOptions;
   children: (...values: any[]) => React.ReactNode;
 }) {
-  const { observe, placeholder, sustain, children } = props;
+  const { observe, placeholder, error, sustain, children } = props;
   const lazies = [observe].flat() as LO[];
 
   // Reading `loaded` is also what registers observation, so this gate is what drives the loads.
@@ -63,7 +83,15 @@ const LazyObserverImpl = observer(function LazyObserverImpl(props: {
     sustain === false ? NEVER : sustain === true || sustain === undefined ? undefined : sustain,
   );
 
-  if (fatal) return <ThrowError error={fatal.error} />;
+  if (fatal) {
+    if (error === undefined) return <ThrowError error={fatal.error} />;
+    if (typeof error !== "function") return error;
+    const failed = lazies.filter((o) => o.error !== undefined && !o.loaded);
+    // `reload` clears a lazy's `error` as it starts, so a retry drops back to the placeholder and
+    // lands on either `children` or this view again — the same as a table's error slot does.
+    const retry = () => Promise.all(failed.map((o) => o.reload())).then(() => {});
+    return error({ error: fatal.error, retry });
+  }
   // The placeholder outranks the children, not just the pending state: once it is up it stays for
   // its minimum duration even though the value has already landed. Swapping to content the instant
   // the data arrives is the flash this exists to prevent.
@@ -75,7 +103,8 @@ const LazyObserverImpl = observer(function LazyObserverImpl(props: {
 
 /**
  * Renders `children` once every observed lazy holds a value, a `placeholder` while they don't, and
- * re-throws a failure that leaves nothing to render so an error boundary can take over.
+ * re-throws a failure that leaves nothing to render so an error boundary can take over — or, given
+ * an `error` prop, renders that failure in place.
  *
  * Two behaviours worth knowing, both aimed at not destroying a screen that is working:
  *

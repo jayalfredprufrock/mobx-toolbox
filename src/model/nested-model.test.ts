@@ -78,6 +78,32 @@ describe("nested models", () => {
     });
   });
 
+  test("an optional nested field that is absent reads undefined and stays out of toJSON", () => {
+    const OptionalPost = makeModel(
+      T.Object({
+        id: T.Number(),
+        author: T.Optional(UserSchema),
+        tags: T.Optional(T.Array(TagSchema)),
+      }),
+      { keys: ["id"], nested: { author: User, tags: Tag } },
+    );
+    const post = OptionalPost.instantiate({ id: 1 });
+    expect(post.author).toBeUndefined();
+    expect(post.tags).toBeUndefined();
+    expect(post.toJSON()).toEqual({ id: 1 });
+    expect("author" in post.toJSON()).toBe(false);
+
+    const seen: unknown[] = [];
+    autorun(() => seen.push(post.author?.name));
+    OptionalPost.instantiate({ id: 1, author: { id: 80, name: "A" } });
+    expect(post.author).toBe(User.peek({ id: 80 }));
+    OptionalPost.instantiate({ id: 1 });
+    expect(post.author).toBeUndefined();
+    expect(seen).toEqual([undefined, "A", undefined]);
+    // Dropping the reference leaves the shared user as it was.
+    expect(User.peek({ id: 80 })?.name).toBe("A");
+  });
+
   test("updateData refuses a nested field", () => {
     const post = Post.instantiate(payload({ id: 5 }));
     expect(() => post.updateData({ author: { id: 1, name: "x" } } as any)).toThrow(/nested model/);

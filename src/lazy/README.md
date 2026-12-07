@@ -867,7 +867,8 @@ recompute, which would rebuild the lazy and silently drop what it had loaded. Se
 ## `LazyObserver` component
 
 Renders `children` once every observed lazy holds a value, a `placeholder` while they don't, and
-re-throws a failure that leaves nothing to render so an error boundary can take over.
+re-throws a failure that leaves nothing to render so an error boundary can take over — or renders
+it in place, [given `error`](#failing-in-place-the-error-prop).
 
 ```tsx
 import { LazyObserver } from "@jayalfredprufrock/mobx-toolbox/lazy";
@@ -917,6 +918,40 @@ background request, and the error is still readable on the lazy for anyone who w
 
 Note also that the gate is `loaded`, not `fetching`: a reload that keeps its value renders
 `children` throughout, so a refresh never blanks the page.
+
+### Failing in place: the `error` prop
+
+A section that should fail on its own — a panel, a popover, a tab — while the rest of the screen
+keeps working can render the failure itself instead of throwing it:
+
+```tsx
+<LazyObserver
+  observe={[survey, matches]}
+  placeholder={<Spinner />}
+  error={({ error, retry }) => (
+    <EmptyState title={describe(error)}>
+      <Button onClick={() => reloadWithErrorToast(retry)}>Try again</Button>
+    </EmptyState>
+  )}
+>
+  {(s, m) => <Header survey={s} matches={m} />}
+</LazyObserver>
+```
+
+It takes a node, or a function of:
+
+| field   | what it is                                                                              |
+| ------- | --------------------------------------------------------------------------------------- |
+| `error` | the failure — the first in `observe` order if several lazies failed                     |
+| `retry` | reloads **only the failed lazies**; rejects if one fails again, so a press can toast it |
+
+It replaces only the throw in the table above: a failed refresh still renders `children`, and a bug
+thrown _while rendering_ `children` still reaches the boundary — it is a bug, not a load failure, and
+it should land in the error logs rather than read as "couldn't load".
+
+A retry is a load like any other: a lazy clears its `error` the moment a request starts, so the
+observer shows `placeholder` until the retry lands on `children` or back on this view — the same as
+a table's error slot.
 
 ### Why a failed load can't just throw
 

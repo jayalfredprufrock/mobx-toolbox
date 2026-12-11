@@ -464,6 +464,80 @@ describe("route groups", () => {
     });
   });
 
+  describe("falling through to the next candidate", () => {
+    // the list-and-detail shape: a detail inside the list's group, and a
+    // full-width page under the same param outside it
+    const listAndDetail = makeRoutes()({
+      items: {
+        _list: {
+          [WRAPPER]: SurveysWrapper,
+          [GUARD]: async () => {},
+          [CONTEXT]: { inList: true },
+          index: PageA,
+          $id: PageB,
+        },
+        new: PageC,
+        $id: { edit: PageC },
+      },
+    });
+
+    test("a candidate that misses deeper down gives way to the next", () => {
+      const detail = matchRoute("/items/1", listAndDetail);
+      expect(wrappers(detail)).toEqual([SurveysWrapper, PageB]);
+      expect(detail.pattern).toBe("/items/:id");
+
+      const edit = matchRoute("/items/1/edit", listAndDetail);
+      expect(wrappers(edit)).toEqual([PageC]);
+      expect(edit.pattern).toBe("/items/:id/edit");
+      expect(edit.params).toEqual({ id: "1" });
+    });
+
+    test("a failed candidate leaves nothing behind", () => {
+      // the parent's `$id` is tried first and misses — its level, and the
+      // `_list` group's guard and context on the way back, must not leak
+      const detail = matchRoute("/items/1", listAndDetail);
+      expect(detail.levels.map((l) => l.level.segment)).toEqual(["", "items", "_list"]);
+      expect(detail.guards).toHaveLength(1);
+
+      const edit = matchRoute("/items/1/edit", listAndDetail);
+      expect(edit.guards).toEqual([]);
+      expect(edit.context).toEqual({});
+      expect(edit.levels.map((l) => l.level.segment)).toEqual(["", "items", ":id"]);
+    });
+
+    test("works between two groups", () => {
+      const r = makeRoutes()({
+        items: {
+          _a: { [WRAPPER]: SurveysWrapper, $id: PageA },
+          _b: { $id: { edit: PageB } },
+        },
+      });
+      expect(wrappers(matchRoute("/items/1", r))).toEqual([SurveysWrapper, PageA]);
+      expect(wrappers(matchRoute("/items/1/edit", r))).toEqual([PageB]);
+    });
+
+    test("when every candidate misses, the deepest miss is reported", () => {
+      const r = makeRoutes()({
+        items: {
+          _a: { [WRAPPER]: SurveysWrapper, $id: PageA },
+          $id: { [WRAPPER]: SurveyScope, edit: PageB },
+        },
+      });
+      let error: RouterError | undefined;
+      try {
+        matchRoute("/items/1/edit/more", r);
+      } catch (e) {
+        error = e as RouterError;
+      }
+      expect(error?.type).toBe("NOT_FOUND");
+      expect(error?.path).toBe("/items/1/edit/more");
+      // `$id.edit` got furthest, so its prefix — SurveyScope, not the group's
+      // wrapper — is what the error page renders inside
+      const errorRoute = makeErrorRoute(error!, "/items/1/edit/more");
+      expect(wrappers(errorRoute).slice(0, -1)).toEqual([SurveyScope]);
+    });
+  });
+
   describe("validation", () => {
     test("rejects a group holding a leaf", () => {
       expect(() => makeRoutes()({ section: { _tabs: PageA } })).toThrow(

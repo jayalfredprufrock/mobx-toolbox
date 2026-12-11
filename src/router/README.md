@@ -64,7 +64,7 @@ const routes = makeRoutes()({
 router.navigate({ to: "/users/:id", params: { id: "42" } }); // typed path is "/users/:id"
 ```
 
-The param value is available on `route.params` (and `router.pathParams`) without any prefix. Only one dynamic segment is allowed per nesting level.
+The param value is available on `route.params` (and `router.pathParams`) without any prefix. A node has at most one dynamic key of its own, though its [groups](#_groups--config-without-a-segment) may each hold another.
 
 ### `_groups` — config without a segment
 
@@ -95,7 +95,7 @@ Two sigils, one rule each: `$param` contributes a **dynamic** segment, `_name` c
 
 **A group is a level.** It carries a wrapper, so it gets its own `RouteLevel`, with `segment` set to the group key (`_list`) and `pattern` set to the parent's — a definition key, not a URL segment, and the one place `level.segment` is not part of any path. An `index` inside a group still makes the _parent_ level navigable, so breadcrumbs deriving `to` from `level.pattern` work unchanged.
 
-**Precedence**, when a segment could resolve more than one way:
+**Precedence**, when a segment could resolve more than one way — the order candidates are tried in:
 
 1. a static key on the node
 2. static keys in its groups, in declaration order
@@ -103,6 +103,28 @@ Two sigils, one rule each: `$param` contributes a **dynamic** segment, `_name` c
 4. dynamic keys in its groups, in declaration order
 
 Groups may nest, and resolution recurses through them. An `index` never falls back to a dynamic key.
+
+**A candidate that misses gives way to the next.** If the rest of the path doesn't match under the first candidate, the matcher tries the second, and so on, before reporting `NOT_FOUND`. That lets the same `$param` live both inside a group and outside it — the list-and-detail shape, where the detail renders inside the list but an edit page under the same id is full width:
+
+```tsx
+distributions: {
+  _list: {
+    [WRAPPER]: DistributionsList,  // renders its outlet as the detail pane
+    index: NoDistributionsPage,    // → /distributions
+    $distributionId: DetailPage,   // → /distributions/:distributionId, inside the list
+  },
+  new: NewDistributionPage,
+  $distributionId: {
+    edit: EditDistributionPage,    // → /distributions/:distributionId/edit, no list
+  },
+}
+```
+
+`/distributions/abc` tries the parent's `$distributionId` first (rule 3), finds no `index` there, and falls through to the group's. `/distributions/abc/edit` matches the parent's directly. The list wrapper is declared once, so moving between the empty state and a distribution keeps it mounted.
+
+Only a failure to _match_ falls through. A `[REDIRECT]`, guard or loader belongs to a route that matched, so none of them sends the matcher on to another candidate. Each candidate starts from a clean copy of the match state, so a missed one leaves no wrapper, guard, context or param behind. When every candidate misses, the `NOT_FOUND` reported is the one that got furthest into the URL, and its error page renders inside that attempt's layout and wrappers.
+
+Falling through never changes which route a path matched before: two definitions can't address the same path (below), so it can only turn a `NOT_FOUND` into a match.
 
 **Collisions are rejected at boot.** Because a group's children are matched as siblings of its parent, a key present both on the parent and inside one of its groups would silently shadow — one of them simply never matches. `makeRoutes()` throws instead:
 
@@ -112,7 +134,7 @@ Groups may nest, and resolution recurses through them. An `index` never falls ba
 
 The same check catches two groups defining the same child, and a group `index` colliding with its parent's. A group holding a leaf rather than a route object is rejected too — it would address nothing.
 
-Like the rest of `makeRoutes()`'s validation, this is [development only](#redirect-targets-are-validated-at-boot-not-by-the-compiler). In production a shadowed key silently loses to whichever definition precedence picks first, so keep these errors in CI.
+Like the rest of `makeRoutes()`'s validation, this is [development only](#redirect-targets-are-validated-at-boot-not-by-the-compiler). In production a shadowed key silently loses to whichever definition precedence tries first, so keep these errors in CI.
 
 ## Type-safe paths
 

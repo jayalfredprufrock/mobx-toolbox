@@ -82,10 +82,11 @@ const findChild = (
   routeDef: Routes,
   pick: (routeDef: Routes) => string | undefined,
   groups: Resolution["groups"] = [],
-): Resolution | undefined => {
+  found: Resolution[] = [],
+): Resolution[] => {
   const defKey = pick(routeDef);
   const def = defKey === undefined ? undefined : routeDef[defKey];
-  if (defKey !== undefined && def !== undefined) return { def, defKey, groups };
+  if (defKey !== undefined && def !== undefined) found.push({ def, defKey, groups });
 
   for (const key of Object.keys(routeDef)) {
     if (!isGroupKey(key)) continue;
@@ -94,11 +95,10 @@ const findChild = (
     // treating the leaf as a set of children
     if (groupDef === undefined || isLeaf(groupDef)) continue;
 
-    const found = findChild(groupDef, pick, [...groups, { key, def: groupDef }]);
-    if (found) return found;
+    findChild(groupDef, pick, [...groups, { key, def: groupDef }], found);
   }
 
-  return undefined;
+  return found;
 };
 
 // `hasOwn` rather than a property read, so an inherited name (`constructor`,
@@ -110,23 +110,24 @@ const pickDynamic = (routeDef: Routes): string | undefined =>
   Object.keys(routeDef).find(isDynamicKey);
 
 /**
- * The child a URL segment addresses, looked up through groups.
+ * Every child a URL segment could address, looked up through groups, in the
+ * order `matchRoute` tries them.
  *
  * Precedence: the static key on the node, then static keys in its groups in
  * declaration order, then the dynamic (`$`/`:`) key on the node, then dynamic
  * keys in its groups. An `index` never falls back to a dynamic key — it
  * addresses the level itself.
  */
-const resolveChild = (routeDef: Routes, key: string, isIndex: boolean): Resolution | undefined => {
+const resolveChildren = (routeDef: Routes, key: string, isIndex: boolean): Resolution[] => {
   // reserved: a group key is config, never a URL segment
-  if (!isIndex && isGroupKey(key)) return undefined;
+  if (!isIndex && isGroupKey(key)) return [];
 
   const found = findChild(routeDef, pickKey(key));
-  return found ?? (isIndex ? undefined : findChild(routeDef, pickDynamic));
+  return isIndex ? found : findChild(routeDef, pickDynamic, [], found);
 };
 
 /** Whether this node addresses a page of its own, through groups included. */
-const hasIndex = (routeDef: Routes): boolean => findChild(routeDef, pickKey("index")) !== undefined;
+const hasIndex = (routeDef: Routes): boolean => findChild(routeDef, pickKey("index")).length > 0;
 
 export const makeRoute = (matchState: MatchState): Route => {
   const outlets = matchState.outlets.filter((o) => o !== undefined);
@@ -282,18 +283,67 @@ export const matchRoute = (path: string, routeDef: Routes, matchState?: MatchSta
   };
 
   const [segment, ...remainingSegments] = pathToSegments(path);
-  const remainingPath = remainingSegments.join("/");
 
   // an empty segment addresses this level itself, which is what `index`
   // names — so it consumes no segment of the path or the pattern
   const isIndex = !segment;
-  const resolved = resolveChild(routeDef, isIndex ? "index" : segment, isIndex);
+  const candidates = resolveChildren(routeDef, isIndex ? "index" : segment, isIndex);
 
-  let state = applyLevel(routeDef, level, matchState);
+  const base = applyLevel(routeDef, level, matchState);
 
-  if (!resolved) {
-    throw notFound(state, [...state.segments, segment ?? "", ...remainingSegments]);
+  if (candidates.length === 0) {
+    throw notFound(base, [...base.segments, segment ?? "", ...remainingSegments]);
   }
+
+  // Try each candidate in precedence order, falling through to the next only
+  // when it fails to *match*. A redirect, or a thrown redirect function, means
+  // the route matched, so it ends the search. When every candidate misses, the
+  // deepest attempt is reported: its prefix is the closest the URL came to a
+  // route, which is the layout and wrappers its error page belongs in.
+  let miss: RouterError | undefined;
+  for (const resolved of candidates) {
+    try {
+      return matchCandidate(resolved, segment ?? "", remainingSegments, isIndex, forkState(base));
+    } catch (error) {
+      if (!(error instanceof RouterError) || error.type !== "NOT_FOUND") throw error;
+      if (!miss || isDeeper(error, miss)) miss = error;
+    }
+  }
+  throw miss;
+};
+
+/**
+ * A copy a candidate can fold into without touching its siblings' starting
+ * point. `applyLevel` makes fresh arrays for what it appends to, but the
+ * segments and params pass through by reference and are mutated in place.
+ */
+const forkState = (state: MatchState): MatchState => ({
+  ...state,
+  segments: [...state.segments],
+  patternSegments: [...state.patternSegments],
+  params: { ...state.params },
+  context: { ...state.context },
+  outlets: [...state.outlets],
+  guards: [...state.guards],
+  levels: [...state.levels],
+});
+
+/** Whether miss `a` got further into the URL than `b` — segments, then levels. */
+const isDeeper = (a: RouterError, b: RouterError): boolean => {
+  const segments = (a.state?.segments.length ?? 0) - (b.state?.segments.length ?? 0);
+  return segments !== 0
+    ? segments > 0
+    : (a.state?.levels.length ?? 0) > (b.state?.levels.length ?? 0);
+};
+
+const matchCandidate = (
+  resolved: Resolution,
+  segment: string,
+  remainingSegments: string[],
+  isIndex: boolean,
+  state: MatchState,
+): Route => {
+  const remainingPath = remainingSegments.join("/");
 
   // Each group traversed to reach the child applies its config at a level of
   // its own. No segment, so its pattern is the parent's — and because this
@@ -499,7 +549,7 @@ const findRedirectLoop = (start: Addressable, entries: Addressable[]): string[] 
  * Rejects two definitions answering the same path — which is what makes a
  * group's transparency safe. Because a group's children are matched as
  * siblings of its parent, a key present both on the parent and inside one of
- * its groups silently shadows: `matchRoute` takes the first by precedence and
+ * its groups silently shadows: `matchRoute` takes the first match by precedence and
  * the other is dead. Falls out of the collected patterns, so it also catches
  * two groups defining the same child, and colliding `index` keys.
  */

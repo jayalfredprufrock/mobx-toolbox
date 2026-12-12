@@ -112,6 +112,16 @@ export class FormModel<T extends FormSchema = TObject, V = StaticOrAny<T>> {
 
     const initialValues = (config as { initialValues?: Record<string, unknown> } | undefined)
       ?.initialValues;
+    const rules = (
+      config as
+        | {
+            rules?: Record<
+              string,
+              ((value: unknown, form: unknown) => string | undefined) | undefined
+            >;
+          }
+        | undefined
+    )?.rules;
     const fields = Object.entries(resolveProperties(root)).reduce(
       (fields, [fieldName, fieldSchema]) => {
         // An explicit type argument: inferring it through `initialValue?: Static<T>` is expensive.
@@ -119,6 +129,7 @@ export class FormModel<T extends FormSchema = TObject, V = StaticOrAny<T>> {
           name: fieldName,
           schema: fieldSchema,
           initialValue: initialValues?.[fieldName],
+          rule: rules?.[fieldName] && ((value) => rules[fieldName]!(value, this)),
           // Judged against the active variant's own schema for the field. With no variant selected
           // yet, against the merged one — the discriminator then reports itself as required.
           variantSchema: this.variants

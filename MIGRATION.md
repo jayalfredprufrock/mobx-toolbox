@@ -1618,6 +1618,47 @@ every render retriggering everything reading it.
 **Subclass statics are typed through the subclass.** `Admin.get(…)` and `Admin.create(…)` now return
 `Admin`, as `Admin.instantiate(…)` already did. Any cast or `as Admin` around those results can go.
 
+### form — per-field `rules`
+
+`FormConfig.rules` gives a field a check the schema can't express, usually a cross-field one:
+`(value, form) => string | undefined`. It is derived, not stored: it feeds `field.valid` and
+`form.valid` at once, and `field.errorMessage` once the field is touched, with the same gating as a
+schema error. It runs only after the schema passes, including on an empty optional field, and not
+for a field the active union variant lacks. A manual `setError` still wins.
+
+Look for a cross-field check written outside the form:
+
+```ts
+const missingRate = (v) => v.pay === "STUDY_RATE" && v.hourlyRate === undefined;
+<Field.Root invalid={missingRate(form.toJSON())}>…</Field.Root>
+<SubmitButton disabled={!form.valid || missingRate(values)} />
+```
+
+or a `field.setError(...)` + throw inside `handleSubmit` for a rule that doesn't need the server.
+Either becomes a rule, read from `form.fields.x.submitValue`:
+
+```ts
+rules: {
+  hourlyRate: (value, form) =>
+    form.fields.pay.submitValue === "STUDY_RATE" && value === undefined
+      ? "Say what the rate is."
+      : undefined,
+},
+```
+
+and then the field renders through the usual `field.errorMessage` path, and the extra submit-button
+condition goes.
+
+⚠️ **Timing changes.** A hand-rolled check usually showed its message immediately; a rule waits for
+the field to be touched (blur or a submit attempt). That is normally the point, but check any
+screen that relied on the early message. A `setError`-in-`handleSubmit` check made the button
+clickable to show the error; with a rule, `!form.valid` disables it instead.
+
+Keep a discriminated union where a whole group of fields switches with a choice, or where
+`handleSubmit` relies on the narrowed type. A rule doesn't narrow types.
+
+Purely additive: a form without `rules` behaves as before.
+
 ---
 
 ## Code that can now be deleted (Phase 2 — propose first)

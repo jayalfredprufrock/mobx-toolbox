@@ -87,8 +87,25 @@ export class FormFieldModel<T extends T.TSchema = T.TSchema, V = StaticOrAny<T>>
     // manual error — can be wrong.
     if (schema === null) return true;
     if (this.error) return false;
+    return this.schemaValid && this.ruleError === undefined;
+  }
+
+  /** Passes the active schema — an empty optional field always does. */
+  private get schemaValid(): boolean {
+    const schema = this.activeSchema;
+    if (schema === null) return true;
     if (this.submitValue === undefined && T.IsOptional(schema)) return true;
     return this.activeValidator!.Check(this.submitValue);
+  }
+
+  /**
+   * The message from this field's rule (`FormConfig.rules`), or `undefined` when it passes. Only run
+   * once the schema passes, so the rule sees a schema-valid (or empty optional) value, and never for
+   * a field the active variant lacks.
+   */
+  get ruleError(): string | undefined {
+    if (!this.config.rule || this.activeSchema === null || !this.schemaValid) return undefined;
+    return this.config.rule(this.submitValue) || undefined;
   }
 
   /** The value differs from `initialValue`. Value-based: undoing an edit makes the field clean again. */
@@ -137,6 +154,8 @@ export class FormFieldModel<T extends T.TSchema = T.TSchema, V = StaticOrAny<T>>
     // user just made, and a field like a file picker may never be "touched" at all.
     if (this.error) return this.error;
     if (this.valid || !this.touched) return "";
+    // The schema passed, so it's the rule that failed.
+    if (this.schemaValid) return this.ruleError ?? "";
     const schema = this.activeSchema as any;
     // TODO: revisit this, now that .Errors returns success/fail
     const value = this.submitValue;

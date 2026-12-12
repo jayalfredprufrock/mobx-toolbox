@@ -58,6 +58,9 @@ const form = new FormModel(schema, {
     /* optional — see Handling submit errors */
   },
   initialValues: { email: "user@example.com" },
+  rules: {
+    /* optional — see Rules */
+  },
 });
 ```
 
@@ -148,7 +151,8 @@ Each field in `form.fields` is a `FormFieldModel` with its own reactive state.
 | `touched`      | `boolean`                | Set to `true` on blur or explicit `setTouched(true)`                |
 | `submitValue`  | `Static<T> \| undefined` | `value` as submitted: trimmed, empty optional values `undefined`    |
 | `dirty`        | `boolean`                | `value` deeply differs from `initialValue` (undoing an edit cleans) |
-| `valid`        | `boolean`                | Passes TypeBox schema check                                         |
+| `valid`        | `boolean`                | Passes the schema check and its rule, with no manual error          |
+| `ruleError`    | `string \| undefined`    | The field's rule message, ignoring `touched` (see Rules)            |
 | `clearable`    | `boolean`                | Optional and `x-clearable`: an empty value is submitted as `null`   |
 | `error`        | `string                  | undefined`                                                          | Manually-set error (see below); blocks validity |
 | `errorMessage` | `string`                 | `error` when set, else the schema message when `touched && !valid`  |
@@ -216,6 +220,7 @@ Format.Set("phone", (value) => /^\+?[\d\s()-]{7,}$/.test(value));
 | `error` is set (via `setError`)                      | That message, even if untouched   |
 | `!touched`                                           | `""` (no message shown)           |
 | Required field is blank (`""`) or `undefined`        | `"This field is required."`       |
+| Schema passes but the field's rule fails             | The rule's message                |
 | Schema has `errorMessage: string`                    | That string                       |
 | Schema has `errorMessage: (value, schema) => string` | Result of the function            |
 | String with `format` constraint                      | `"Please enter a valid {format}"` |
@@ -223,9 +228,48 @@ Format.Set("phone", (value) => /^\+?[\d\s()-]{7,}$/.test(value));
 
 To require a non-empty string, use `T.String({ minLength: 1 })`. Plain `T.String()` accepts `""` as valid.
 
+### Rules
+
+Some rules need more than one field — "the hourly rate is required when pay is `STUDY_RATE`". Give
+the field a rule in `rules`. It returns a message to fail, `undefined` to pass:
+
+```ts
+const form = useForm(StudySchema, {
+  rules: {
+    hourlyRate: (value, form) =>
+      form.fields.pay.submitValue === "STUDY_RATE" && value === undefined
+        ? "Say what the rate is."
+        : undefined,
+  },
+  handleSubmit,
+});
+```
+
+`value` is the field's `submitValue`, typed; `form` is the typed form. A rule is derived like
+`valid`, not stored, so there's nothing to clear:
+
+- **It feeds `field.valid`, and so `form.valid`.** Picking `STUDY_RATE` makes the form invalid at
+  once, so `disabled={!form.valid}` on a submit button covers the rule too.
+- **Its message waits for `touched`,** like a schema error: it shows after the field is blurred or a
+  submit is attempted, never the moment the user picks `STUDY_RATE`. A rule never touches a field.
+  The gate is the field's own `touched`, so if the rate was blurred earlier, switching `pay` shows
+  the message straight away. `field.ruleError` is the message without the gate.
+- **It runs only once the schema passes,** so `value` is always schema-valid, and a schema error's
+  message wins over the rule's. It does run on an empty optional field, which is what makes
+  "optional unless" work. A manual `setError` wins over both.
+- **It doesn't apply to a field the active union variant lacks.**
+
+Read other fields through `form.fields.x.submitValue`: the rule then re-runs only when those fields
+change. `form.toJSON()` works, but re-runs every rule that calls it on every edit to any field.
+
+A rule doesn't narrow types: `handleSubmit` still receives `hourlyRate: number | undefined`. Use a
+[discriminated union](#discriminated-unions) instead when a whole group of fields comes and goes
+with a choice, or when the handler should receive the narrowed type. A rule is for one field that
+is conditionally required or constrained.
+
 ### Setting errors by hand
 
-Not every rule fits a schema. `field.setError(message)` marks a field invalid with a message of your
+Not every rule fits a schema, or runs in the browser. `field.setError(message)` marks a field invalid with a message of your
 own — for a server response, a cross-field rule, or a companion model that isn't finished working:
 
 ```ts
@@ -353,7 +397,8 @@ const form = useFormContext();
 
 ```ts
 import type {
-  FormConfig, // { handleSubmit, handleError?, initialValues? }
+  FormConfig, // { handleSubmit, handleError?, initialValues?, rules? }
+  FormRules, // { [fieldName]?: (value, form) => string | undefined }
   FormFields, // { [fieldName]: FormFieldModel }
 } from "@jayalfredprufrock/mobx-toolbox/form";
 ```

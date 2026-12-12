@@ -1239,3 +1239,105 @@ describe("clearable fields", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// rules
+// ---------------------------------------------------------------------------
+
+describe("rules", () => {
+  const StudySchema = T.Object({
+    pay: T.Union([T.Literal("PANELIST_RATE"), T.Literal("STUDY_RATE")]),
+    hourlyRate: T.Optional(T.Number({ minimum: 0 })),
+  });
+
+  const makeStudyForm = (handleSubmit = vi.fn().mockResolvedValue(undefined)) =>
+    new FormModel(StudySchema, {
+      initialValues: { pay: "PANELIST_RATE" },
+      rules: {
+        hourlyRate: (value, form) =>
+          form.fields.pay.submitValue === "STUDY_RATE" && value === undefined
+            ? "Say what the rate is."
+            : undefined,
+      },
+      handleSubmit,
+    });
+
+  test("runs on an empty optional field and feeds valid, reactively", () => {
+    const form = makeStudyForm();
+    const rate = form.fields.hourlyRate;
+    expect(rate.valid).toBe(true);
+    form.fields.pay.setValue("STUDY_RATE");
+    expect(rate.valid).toBe(false);
+    expect(rate.ruleError).toBe("Say what the rate is.");
+    expect(form.valid).toBe(false);
+    rate.setValue(40);
+    expect(rate.valid).toBe(true);
+    expect(form.valid).toBe(true);
+  });
+
+  test("waits for touched before showing its message, and never touches the field", () => {
+    const form = makeStudyForm();
+    const rate = form.fields.hourlyRate;
+    form.fields.pay.setValue("STUDY_RATE");
+    expect(rate.touched).toBe(false);
+    expect(rate.errorMessage).toBe("");
+    rate.setTouched(true);
+    expect(rate.errorMessage).toBe("Say what the rate is.");
+  });
+
+  test("a field touched earlier shows the message as soon as another field breaks the rule", () => {
+    const form = makeStudyForm();
+    form.fields.hourlyRate.setTouched(true);
+    form.fields.pay.setValue("STUDY_RATE");
+    expect(form.fields.hourlyRate.errorMessage).toBe("Say what the rate is.");
+  });
+
+  test("blocks submit and shows on the attempt", async () => {
+    const handleSubmit = vi.fn().mockResolvedValue(undefined);
+    const form = makeStudyForm(handleSubmit);
+    form.fields.pay.setValue("STUDY_RATE");
+    form.props().onSubmit({ preventDefault: () => {} });
+    expect(handleSubmit).not.toHaveBeenCalled();
+    expect(form.invalidSubmits).toBe(1);
+    expect(form.fields.hourlyRate.errorMessage).toBe("Say what the rate is.");
+  });
+
+  test("runs only after the schema passes, so the schema's message wins", () => {
+    const rule = vi.fn(() => "rule");
+    const form = new FormModel(StudySchema, {
+      rules: { hourlyRate: rule },
+      handleSubmit: vi.fn(),
+    });
+    const rate = form.fields.hourlyRate;
+    rate.setValue(-1);
+    rate.setTouched(true);
+    expect(rate.valid).toBe(false);
+    expect(rate.errorMessage).not.toBe("rule");
+    expect(rule).not.toHaveBeenCalled();
+    rate.setValue(1);
+    expect(rate.errorMessage).toBe("rule");
+    expect(rule).toHaveBeenCalledWith(1, form);
+  });
+
+  test("a manual error wins over the rule", () => {
+    const form = makeStudyForm();
+    form.fields.pay.setValue("STUDY_RATE");
+    form.fields.hourlyRate.setError("Server says no.");
+    expect(form.fields.hourlyRate.errorMessage).toBe("Server says no.");
+  });
+
+  test("doesn't apply to a field the active variant lacks", () => {
+    const rule = vi.fn(() => "always");
+    const form = new FormModel(PaymentSchema, {
+      initialValues: { method: "bank", holder: "Ada", routing: "123456" },
+      rules: { cardNumber: rule },
+      handleSubmit: vi.fn(),
+    });
+    expect(form.rawFields.cardNumber.valid).toBe(true);
+    expect(form.valid).toBe(true);
+    expect(rule).not.toHaveBeenCalled();
+    form.fields.method.setValue("card");
+    form.rawFields.cardNumber.setValue("4242");
+    expect(form.rawFields.cardNumber.ruleError).toBe("always");
+  });
+});

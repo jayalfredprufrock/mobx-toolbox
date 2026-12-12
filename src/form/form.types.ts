@@ -28,7 +28,26 @@ export interface FormConfig<T extends FormSchema = TObject, V = StaticOrAny<T>> 
   handleError?: (error: unknown, form: FormModel<T, V>) => void;
   // Any field on any variant may be seeded — the merged field map holds them all.
   initialValues?: FormInitialValues<T, V>;
+  /**
+   * Per-field rules the schema can't express — typically a cross-field one, like a field required only
+   * when another holds some value. Return a message to fail, `undefined` to pass.
+   *
+   * Derived, not stored: re-evaluated whenever what it reads changes, so it feeds `field.valid` (and so
+   * `form.valid`) at once and `field.errorMessage` once the field is touched. Runs only after the
+   * schema passes — including for an empty optional field — and not for a field the active union
+   * variant lacks. Read other fields through `form.fields.x.submitValue`; `form.toJSON()` would
+   * re-run the rule on every edit to any field.
+   */
+  rules?: FormRules<T, V>;
 }
+
+/** `rules`: a check per field, keyed by name — any field of any variant. */
+export type FormRules<T extends FormSchema = TObject, V = StaticOrAny<T>> = {
+  [K in keyof FormInitialValues<T, V>]?: (
+    value: FormInitialValues<T, V>[K] | undefined,
+    form: FormModel<T, V>,
+  ) => string | undefined;
+};
 
 /**
  * How a clearable property schema reads at the type level: TypeBox drops schema options from the
@@ -71,6 +90,12 @@ export interface FormFieldConfig<T extends TSchema = TSchema, V = StaticOrAny<T>
    * when the active variant doesn't have it. Read reactively. Set by `FormModel`.
    */
   variantSchema?: () => TSchema | null;
+  /**
+   * A rule beyond the schema: a message when it fails, `undefined` when it passes. Read reactively,
+   * and only once the schema passes. Set by `FormModel` from `FormConfig.rules`.
+   */
+  // `unknown`, not `V`: a `V` parameter would make the field invariant in `V`. `FormRules` types it for callers.
+  rule?: (value: unknown) => string | undefined;
 }
 
 type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never) extends (

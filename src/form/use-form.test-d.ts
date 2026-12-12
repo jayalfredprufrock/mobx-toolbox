@@ -94,3 +94,24 @@ useForm(Contact, {
     else assertTrue<Equal<typeof data.number, string>>();
   },
 });
+
+// `rules`: `value` is the field's value type, `form` the typed form; any variant's field is a key.
+useForm(Login, {
+  rules: {
+    remember: (value, form) => {
+      assertTrue<Equal<typeof value, boolean | undefined>>();
+      assertTrue<Equal<typeof form, FormModel<typeof Login>>>();
+      return form.fields.email.submitValue === "" && value ? "Who should we remember?" : undefined;
+    },
+  },
+  handleSubmit: async () => {},
+});
+useForm(Payment, {
+  rules: { swift: (value) => (value?.startsWith("X") ? "No X." : undefined) },
+  handleSubmit: async () => {},
+});
+useForm(Login, {
+  // @ts-expect-error — not a field
+  rules: { nope: () => undefined },
+  handleSubmit: async () => {},
+});

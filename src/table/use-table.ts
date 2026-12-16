@@ -30,8 +30,10 @@ import type { RowData, UseTableConfig } from "./table.types";
  * re-rendering. Per-column filters need none of that — they are instances the caller holds and
  * mutates directly, and the model reads through to them.
  */
-export const useTable = <T>(config?: UseTableConfig<T>): TableModel => {
-  const tableRef = useRef<TableModel | undefined>(undefined);
+export const useTable = <T extends RowData = RowData>(
+  config?: UseTableConfig<T>,
+): TableModel<T> => {
+  const tableRef = useRef<TableModel<T> | undefined>(undefined);
   if (!tableRef.current) {
     tableRef.current = new TableModel(config);
   }
@@ -46,7 +48,7 @@ export const useTable = <T>(config?: UseTableConfig<T>): TableModel => {
   // a new tab's filter), and applied apart the rows reaction would run once against a mismatched pair.
   // Set every render it changes, which for an inline arrow is every render — cheap, because the model
   // only takes a result that differs from the last one.
-  const select = config?.select as ((rows: RowData[]) => RowData[]) | undefined;
+  const select = config?.select as ((rows: T[]) => T[]) | undefined;
   useEffect(() => {
     runInAction(() => {
       // `select` first when it goes away, `data` first when it arrives: either way the pair is never
@@ -54,7 +56,7 @@ export const useTable = <T>(config?: UseTableConfig<T>): TableModel => {
       if (!select) table.setSelect(undefined);
       if (data !== appliedData.current) {
         appliedData.current = data;
-        table.setData((data ?? []) as RowData[]);
+        table.setData(data ?? []);
       }
       if (select) table.setSelect(select);
     });

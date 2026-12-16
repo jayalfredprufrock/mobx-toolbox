@@ -2,7 +2,6 @@ import { describe, expect, test, vi } from "vite-plus/test";
 import { autorun, observable, runInAction } from "mobx";
 import { lazyArray, lazyPages } from "../lazy/lazy";
 import { TableModel } from "./table.model";
-import type { RowData } from "./table.types";
 
 type Study = { id: number; status: string };
 
@@ -20,8 +19,8 @@ const makeLazy = (initial: Study[]) => {
 };
 
 const render = (table: TableModel) => autorun(() => void table.clientFilteredRows.length);
-const ids = (table: TableModel) => table.rows.map((row) => (row as Study).id);
-const active = (rows: RowData[]) => rows.filter((row) => (row as Study).status === "active");
+const ids = (table: TableModel) => table.rows.map((row: Study) => row.id);
+const active = (rows: Study[]) => rows.filter((row) => row.status === "active");
 
 const studies: Study[] = [
   { id: 1, status: "active" },
@@ -138,7 +137,7 @@ describe("select", () => {
     expect(() => table.setData(pages)).toThrow(/paged/);
     expect(() => table.setData([])).toThrow(/needs a lazy/);
 
-    const getter = new TableModel({ data: () => [] });
+    const getter = new TableModel({ data: (): Study[] => [] });
     expect(() => getter.setSelect(active)).toThrow(/needs a lazy/);
   });
 });

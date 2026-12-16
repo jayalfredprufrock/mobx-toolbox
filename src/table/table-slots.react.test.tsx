@@ -7,7 +7,7 @@ import { SetFilter } from "../filter/set-filter.model";
 import { Table } from "./components";
 import { TableModel } from "./table.model";
 import { useTable } from "./use-table";
-import type { RowData } from "./table.types";
+import type { RowData, TableConfig } from "./table.types";
 
 beforeEach(() => {
   globalThis.ResizeObserver = class {
@@ -69,7 +69,7 @@ const Grid = ({ table }: { table: TableModel }) => (
   </Table.Root>
 );
 
-const sized = (config: ConstructorParameters<typeof TableModel>[0]): TableModel => {
+const sized = (config: TableConfig<RowData>): TableModel => {
   const table = new TableModel(config);
   table.setWidth(600);
   table.setHeight(120);
@@ -258,7 +258,7 @@ describe("Table.Error gates on a failure with nothing to show", () => {
   });
 
   test("the error slot receives the error, so the wording can come from it", async () => {
-    const lazy = lazyArray(() => Promise.reject(new Error("teapot")));
+    const lazy = lazyArray<RowData>(() => Promise.reject(new Error("teapot")));
     const container = await mount(
       <Table.Root table={sized({ data: lazy })}>
         <Table.Scroll>

@@ -4,12 +4,20 @@ import { NativeCheckbox } from "./components/checkbox";
 import type { TableExpandToggleProps } from "./components/expand-toggle";
 import { NativeExpandToggle } from "./components/expand-toggle";
 import type { TableModel } from "./table.model";
+import type { RowData } from "./table.types";
 
 export const tableContext = createContext<TableModel | undefined>(undefined);
-export const useTableContext = () => {
+
+/**
+ * The nearest `TableModel` — from `<Table.Root>` or a `<TableProvider>` of your own.
+ *
+ * Pass the row type to get typed rows back: `useTableContext<Person>().selectedRows`. Nothing checks
+ * it — context can't carry a type — so it is the same trust as any typed context read.
+ */
+export const useTableContext = <T extends RowData = any>(): TableModel<T> => {
   const context = useContext(tableContext);
   if (!context) {
-    throw new Error("Table context not available. Are you within the <Table.Root /> component?");
+    throw new Error("No TableModel in context. Render inside <Table.Root> or a <TableProvider>.");
   }
   return context;
 };

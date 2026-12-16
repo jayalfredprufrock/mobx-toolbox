@@ -80,6 +80,12 @@ Two more things worth knowing about the getter form: it is captured once, so clo
 
 Re-passing the array already in place is a no-op — same array, same dataset — so a re-render never costs you a selection. `rows` is an `observableRef` either way, so mutating an array in place is invisible to the model; hand over a new one.
 
+### Typed rows
+
+`useTable` infers the row type from `data` (any shape) or the column accessors, and the model keeps it: `useTable({ data: people })` is a `TableModel<Person>`, so `selectedRows`, `displayRows` and the rest come back as `Person[]`, and `setData` / `appendRows` check what you hand them. A component reading the model from context names the type itself — `useTableContext<Person>()` — which is a cast, the same trust as any typed context.
+
+Methods that _look up_ a row — `toggleRow`, `isRowSelected`, `scrollToRow`, `groupStartingAt` and the like — accept any row, since the one you have usually came from `<Table.Body>`'s render-prop, which isn't typed. A bare `TableModel` annotation still accepts every table.
+
 ### Selection, filtering, and what counts as "selected"
 
 Selection is keyed to a row **existing**, not to it being visible:

@@ -49,10 +49,10 @@ const ROUNDING_TOLERANCE = 1e-6;
 
 let tableSeq = 0;
 
-export class TableModel {
-  readonly config?: TableConfig<any>;
+export class TableModel<T extends RowData = any> {
+  readonly config?: TableConfig<T>;
 
-  rows: RowData[] = [];
+  rows: T[] = [];
 
   columns = new Map<string, ColumnModel>();
   // column keys in display order; maintained by syncColumns and rearranged by moveColumn
@@ -128,11 +128,7 @@ export class TableModel {
    * out a *different* lazy per key, so `store.byOrg({ orgId })` is a new lazy whenever `orgId`
    * changes. See {@link setData}.
    */
-  private binding:
-    | LazyArray<RowData>
-    | LazyPages<RowData, TableQuery>
-    | (() => RowData[])
-    | undefined;
+  private binding: LazyArray<T> | LazyPages<T, TableQuery> | (() => T[]) | undefined;
 
   /**
    * The status a caller supplies for a dataset that cannot describe its own — see
@@ -142,7 +138,7 @@ export class TableModel {
   private givenError: unknown = undefined;
 
   /** Narrows a whole-list lazy's rows — see {@link TableConfig.select}. */
-  private select: ((rows: RowData[]) => RowData[]) | undefined;
+  private select: ((rows: T[]) => T[]) | undefined;
 
   // Re-derives factory columns once data exists; see activate().
   private columnsReactionDisposer: IReactionDisposer | undefined;
@@ -216,6 +212,9 @@ export class TableModel {
    * The default used to be the row's *index*, which is only safe while the dataset is re-applied
    * wholesale: a source that replaces its contents in place — which is what a `LazyArray`
    * does — would leave a selected index pointing at whatever row later occupied that slot.
+   *
+   * Keyed by `RowData` rather than `T` so a lookup takes a row from the untyped components
+   * (`<Table.Body>`'s render-prop) without a cast. Every key is a `T`; `selectedRows` relies on it.
    */
   get rowIds(): Map<RowData, RowId> {
     const getRowId = this.config?.getRowId;
@@ -343,7 +342,7 @@ export class TableModel {
    */
   get groups(): TableGroup[] {
     const col = this.groupColumn;
-    const groups: { key: unknown; start: number; rows: RowData[] }[] = [];
+    const groups: { key: unknown; start: number; rows: T[] }[] = [];
     if (!col) return groups;
     let current: (typeof groups)[number] | undefined;
     this.displayRows.forEach((row, start) => {
@@ -431,7 +430,7 @@ export class TableModel {
    *
    * One predicate rather than several is the point: "what is hiding my rows" has a single answer.
    */
-  get filterPredicate(): ((row: RowData) => boolean) | undefined {
+  get filterPredicate(): ((row: T) => boolean) | undefined {
     return this.composePredicate();
   }
 
@@ -446,7 +445,7 @@ export class TableModel {
    * a filter change and what makes `rows.length` vs this length answer "no data" vs "filtered to
    * nothing".
    */
-  get clientFilteredRows(): RowData[] {
+  get clientFilteredRows(): T[] {
     const predicate = this.filterPredicate;
     return predicate ? this.rows.filter(predicate) : this.rows;
   }
@@ -547,7 +546,7 @@ export class TableModel {
    * *observed*, so it can't keep one alive or trigger a load. A mounted table is already observing
    * its lazy, so reading through here is safe.)
    */
-  get lazy(): LazyArray<RowData> | undefined {
+  get lazy(): LazyArray<T> | undefined {
     return isLazy(this.binding) ? this.binding : undefined;
   }
 
@@ -561,7 +560,7 @@ export class TableModel {
    * A paged source is also what {@link mode} infers from, and the only shape the table drives by
    * itself: it pushes {@link query} into it and asks for the next page as the window nears the end.
    */
-  get pages(): LazyPages<RowData, TableQuery> | undefined {
+  get pages(): LazyPages<T, TableQuery> | undefined {
     return isPaged(this.binding) ? this.binding : undefined;
   }
 
@@ -760,14 +759,14 @@ export class TableModel {
     return !this.loading && this.error === undefined && this.displayRows.length === 0;
   }
 
-  get displayRows(): RowData[] {
+  get displayRows(): T[] {
     return this.sortRows(this.clientFilteredRows);
   }
 
   // `rows` in the current sort order — a copy when it reorders anything, `rows` itself otherwise.
   // Grouping sorts by the group key first, in the direction of the group column's own sort when it
   // has one, so each group is one run and `sorts` orders rows within it.
-  private sortRows(rows: RowData[]): RowData[] {
+  private sortRows(rows: T[]): T[] {
     // manual mode: sorts is reactive state for the consumer to serialize; rows arrive pre-sorted
     if (this.sortMode === "manual") return rows;
     const group = this.groupColumn;
@@ -804,7 +803,7 @@ export class TableModel {
   // Windowed rows. Depends only on the integer slice bounds (which change once per crossed row
   // boundary), never on raw scrollY — so scrolling within a row does not invalidate this computed,
   // and the body re-renders per row boundary instead of on every scroll frame.
-  get renderedRows(): RowData[] {
+  get renderedRows(): T[] {
     return this.displayRows.slice(this.firstRenderedIndex, this.lastRenderedIndex + 1);
   }
 
@@ -884,10 +883,10 @@ export class TableModel {
 
   /** The selected row objects, in source order. Derived from `selectedIds`, so ids without a
    * matching row (possible only if a consumer mutates `selectedIds` directly) drop out. */
-  get selectedRows(): RowData[] {
-    const selected: RowData[] = [];
+  get selectedRows(): T[] {
+    const selected: T[] = [];
     for (const [row, id] of this.rowIds) {
-      if (this.selectedIds.has(id)) selected.push(row);
+      if (this.selectedIds.has(id)) selected.push(row as T);
     }
     return selected;
   }
@@ -900,7 +899,7 @@ export class TableModel {
    * Use this for a bulk action that should only touch what is on screen, and `selectedRows` for one
    * that should touch everything the user has picked.
    */
-  get visibleSelectedRows(): RowData[] {
+  get visibleSelectedRows(): T[] {
     const ids = this.rowIds;
     return this.clientFilteredRows.filter((row) => {
       const id = ids.get(row);
@@ -924,7 +923,7 @@ export class TableModel {
     return this.visibleSelectedRows.length > 0 && !this.allRowsSelected;
   }
 
-  constructor(config?: TableConfig<any>) {
+  constructor(config?: TableConfig<T>) {
     this.config = config;
     this.configuredDefs = config?.columns;
     // Set before `makeObservable`, alongside the other plain-field seeding: afterwards `binding` is
@@ -1273,9 +1272,7 @@ export class TableModel {
    * Row-keyed state is not cleared: rows are intersected, so with `getRowId` configured a row
    * present in both datasets keeps its selection and expansion.
    */
-  setData(
-    data: RowData[] | (() => RowData[]) | LazyArray<RowData> | LazyPages<RowData, TableQuery>,
-  ): void {
+  setData(data: T[] | (() => T[]) | LazyArray<T> | LazyPages<T, TableQuery>): void {
     // Nothing to arm or disarm: the rows reaction reads through `binding`, so assigning it is the
     // whole operation. An array clears the binding — there is nothing to read through — and is
     // applied outright.
@@ -1295,7 +1292,7 @@ export class TableModel {
    * calls this every render, so an inline arrow stays current; a result equal to the last one, row
    * for row, changes nothing.
    */
-  setSelect(select: ((rows: RowData[]) => RowData[]) | undefined): void {
+  setSelect(select: ((rows: T[]) => T[]) | undefined): void {
     if (select === this.select) return;
     assertSelectable(select, this.binding);
     this.select = select;
@@ -1420,7 +1417,7 @@ export class TableModel {
     };
   }
 
-  private exportRows(which: ExportRows): RowData[] {
+  private exportRows(which: ExportRows): T[] {
     if (which === "loaded") return this.sortRows(this.rows);
     if (which === "filtered") return this.displayRows;
     const ids = this.rowIds;
@@ -1463,7 +1460,7 @@ export class TableModel {
    * Everything else stays in, including the search and page-level sources: a row those already
    * exclude must not be counted, or the tally promises rows the selection could never surface.
    */
-  filterPredicateExcluding(key: string): ((row: RowData) => boolean) | undefined {
+  filterPredicateExcluding(key: string): ((row: T) => boolean) | undefined {
     return this.composePredicate(key);
   }
 
@@ -1486,8 +1483,8 @@ export class TableModel {
   // Reading each filter's `active` here tracks it; the returned closure reads the filter's own
   // state when it is invoked inside `clientFilteredRows`, which is tracked there. So a change that leaves
   // `active` alone — swapping one selected value for another — still invalidates the rows.
-  private composePredicate(excludeKey?: string): ((row: RowData) => boolean) | undefined {
-    const parts: ((row: RowData) => boolean)[] = [];
+  private composePredicate(excludeKey?: string): ((row: T) => boolean) | undefined {
+    const parts: ((row: T) => boolean)[] = [];
 
     for (const column of this.allColumns) {
       if (column.key === excludeKey) continue;
@@ -1514,7 +1511,7 @@ export class TableModel {
    * the sort list are left in place but inert (as for any column that disappears), so restoring
    * the column restores its sort.
    */
-  setColumns(defs: ColumnsDef<any>): void {
+  setColumns(defs: ColumnsDef<T>): void {
     this.assertUniqueKeys(defs);
     // a full reset of what the user curated: runtime additions and removals go with it
     this.configuredDefs = defs.slice();
@@ -1534,7 +1531,7 @@ export class TableModel {
    * Throws when the key is already taken. Column pickers should offer only what isn't added yet
    * (`table.columns.has(key)`), so a collision here is a bug rather than a user action.
    */
-  addColumn(def: ColumnDef<any>, index?: number): void {
+  addColumn(def: ColumnDef<T>, index?: number): void {
     const key = ColumnModel.keyOf(def);
 
     if (this.suppressedKeys.has(key)) {
@@ -1604,7 +1601,7 @@ export class TableModel {
    * same array, same dataset. (`rows` is an `observableRef`, so mutating one in place is invisible
    * either way — hand over a new array to change the data.)
    */
-  private applyRows(rows: RowData[]): void {
+  private applyRows(rows: T[]): void {
     if (rows === this.rows) return;
     this.rows = rows;
     this.syncColumns();
@@ -1616,7 +1613,7 @@ export class TableModel {
 
   /** Append rows without resetting row-keyed state — the "load more" path. Existing rows keep
    * their ids either way, so selection survives. */
-  appendRows(rows: RowData[]): void {
+  appendRows(rows: T[]): void {
     this.rows = [...this.rows, ...rows];
     this.syncColumns();
   }
@@ -1819,7 +1816,7 @@ export class TableModel {
     );
     const decide = typeof auto === "function" ? auto : undefined;
 
-    return Object.keys(firstRow).flatMap((key) => {
+    return Object.keys(firstRow).flatMap((key): ColumnDef<any>[] => {
       if (covered.has(key) || this.suppressedKeys.has(key)) return [];
       if (!decide) return [key];
       const def = decide(key, (firstRow as Record<string, unknown>)[key], firstRow);

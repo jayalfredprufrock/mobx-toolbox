@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vite-plus/test";
 import { TableModel } from "./table.model";
-import type { RowData, TableGroup } from "./table.types";
+import type { RowData, TableConfig, TableGroup } from "./table.types";
 
 interface Session {
   id: number;
@@ -19,9 +19,9 @@ const sessions: Session[] = [
 ];
 
 const makeTable = (
-  rows: RowData[] = sessions,
-  config: Partial<ConstructorParameters<typeof TableModel>[0]> = {},
-): TableModel => {
+  rows: Session[] = sessions,
+  config: Partial<TableConfig<Session>> = {},
+): TableModel<Session> => {
   const table = new TableModel({
     data: rows,
     columns: ["day", "time", "host"],

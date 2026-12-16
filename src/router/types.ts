@@ -262,8 +262,21 @@ export type WithToAndParams<P extends RoutePath, T = {}> =
     ? { to: P; params?: undefined } & Omit<T, "to" | "params">
     : { to: P; params: ExtractParams<P> } & Omit<T, "to" | "params">;
 
-export type NavigateOptions<P = string> = {
+/**
+ * Everything that determines *which URL* a navigation addresses: the
+ * destination, its params, and the query string.
+ *
+ * This is what {@link NavigateOptions} adds `replace` and `state` to, and all
+ * that `router.resolveHref` and `router.open` take — a URL opened in a new tab
+ * starts its own history, so neither of those has anything to act on there.
+ */
+export type HrefOptions<P = string> = {
   to: P;
+  search?: Record<string, string> | URLSearchParams;
+  preserveSearch?: boolean;
+} & (HasParam<P> extends true ? { params: ExtractParams<P> } : { params?: undefined });
+
+export type NavigateOptions<P = string> = HrefOptions<P> & {
   /**
    * Replace the current history entry instead of pushing a new one.
    *
@@ -274,9 +287,7 @@ export type NavigateOptions<P = string> = {
    */
   replace?: boolean;
   state?: unknown;
-  search?: Record<string, string> | URLSearchParams;
-  preserveSearch?: boolean;
-} & (HasParam<P> extends true ? { params: ExtractParams<P> } : { params?: undefined });
+};
 
 /**
  * The navigation a blocker is being asked about — where it would go, and how.

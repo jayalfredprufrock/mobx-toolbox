@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createMemoryHistory } from "history";
+import { createHashHistory, createMemoryHistory, type History, type MemoryHistory } from "history";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vite-plus/test";
@@ -33,8 +33,11 @@ const Link = makeLinkComponent("a");
 // tests use for dynamic paths.
 const LooseLink = Link as React.FC<any>;
 
-const mount = async (node: (router: RouterStore) => React.ReactNode, initialPath = "/") => {
-  const history = createMemoryHistory({ initialEntries: [initialPath] });
+const mount = async <H extends History = MemoryHistory>(
+  node: (router: RouterStore) => React.ReactNode,
+  initialPath = "/",
+  history: H = createMemoryHistory({ initialEntries: [initialPath] }) as History as H,
+) => {
   const router = new RouterStore({ history });
   await router.initialize(routes);
 
@@ -67,6 +70,21 @@ describe("makeLinkComponent", () => {
     const event = await click(anchor);
     expect(event.defaultPrevented).toBe(true);
     expect(history.location.pathname).toBe("/about");
+  });
+
+  // the href is what the browser follows on a cmd-click, so it has to be in
+  // the history's own URL format — under a hash history, `#/about`
+  test("formats the href for the history in use", async () => {
+    const { anchor } = await mount(
+      () => (
+        <Link to="/about" search={{ q: "a" }}>
+          About
+        </Link>
+      ),
+      "/",
+      createHashHistory(),
+    );
+    expect(anchor.getAttribute("href")).toBe("#/about?q=a");
   });
 
   test("resolves :params into href", async () => {

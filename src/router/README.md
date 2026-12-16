@@ -1231,6 +1231,20 @@ This defers to the browser only when there is an `href` to follow. A link render
 
 Middle-click reaches the handler only where the element emits `click` for it; `onAuxClick` is deliberately left untouched.
 
+### Opening a new tab from code
+
+Where there is no anchor to click — a keyboard shortcut on a selected row, say — `router.open()` takes the same options as `navigate()`, minus `replace` and `state`, and opens that URL in a new tab:
+
+```tsx
+onKeyDown={(event) => {
+  if (event.key === "Enter" && event.shiftKey) {
+    router.open({ to: "/orders/:id", params: { id: selected.id } });
+  }
+}}
+```
+
+Call it synchronously from the event handler: browsers allow a new tab only during a user gesture, and block it silently after an `await`. It opens with `noopener,noreferrer` and does not consult navigation blockers, since the current page stays put. For a handle to the new window or other `window.open` features, use `window.open(router.resolveHref(options), …)` directly — `resolveHref` returns the URL in the history's own format (`#/orders/7` under a hash history).
+
 ### `onClick` and `disabled`
 
 A caller's `onClick` runs **before** the navigation and can cancel it with `preventDefault()` — the "confirm before leaving" case. It cancels the `href` along with it. An `onClick` passed as a base prop is used the same way; a per-call `onClick` replaces it, as with any other prop.
@@ -1365,7 +1379,8 @@ router.pathParams                      // Record<string, string> — URL params
 
 // Navigation
 router.navigate(options)               // Promise<boolean> — true once it lands, false if blocked
-router.resolveHref(options)            // string — the URL those options address, for `href`
+router.resolveHref(options)            // string — the URL those options address, for `href` (via `history.createHref`)
+router.open(options)                   // void — open that URL in a new tab (call from a user gesture)
 router.doesPathMatch(path, exact?)     // boolean — active-link detection (lags a navigation)
 router.doesTargetMatch(path, exact?)   // boolean — same, against the destination
 

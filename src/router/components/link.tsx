@@ -2,6 +2,7 @@ import { observer } from "mobx-react-lite";
 import React, { useCallback } from "react";
 import type {
   DynamicRoutePath,
+  HrefOptions,
   ExtractParams,
   NavigateOptions,
   RoutePath,
@@ -87,7 +88,7 @@ export const makeLinkComponent = <C extends React.ElementType, I extends React.E
           params,
           search,
           preserveSearch,
-        } as NavigateOptions<RoutePath>);
+        } as HrefOptions<RoutePath>);
       }
 
       if (router.doesPathMatch(to, exact)) {
@@ -140,7 +141,7 @@ export const makeLinkComponent = <C extends React.ElementType, I extends React.E
             state,
             search,
             preserveSearch,
-          } as NavigateOptions<RoutePath>);
+          } as HrefOptions<RoutePath>);
         },
         [
           router,

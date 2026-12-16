@@ -25,6 +25,7 @@ import type {
   BlockedNavigation,
   Component,
   MobxRouterConfig,
+  HrefOptions,
   NavigateOptions,
   NavigationBlocker,
   Obj,
@@ -702,14 +703,38 @@ export class RouterStore {
    * exactly where a plain click would have navigated — `search` and
    * `preserveSearch` included. Reads {@link search} when preserving, so it
    * re-derives as the current query changes.
+   *
+   * Goes through `history.createHref`, so the string is one the browser can
+   * follow as-is: under a hash history it is `#/users/1`, not `/users/1`.
    */
-  resolveHref<P extends RoutePath>(options: NavigateOptions<P>): string {
-    const { pathname, search } = this.resolveLocation(options);
-    return `${pathname}${search ?? ""}`;
+  resolveHref<P extends RoutePath>(options: HrefOptions<P>): string {
+    return this.history.createHref(this.resolveLocation(options));
+  }
+
+  /**
+   * Opens the URL those options address in a new tab, leaving this one where
+   * it is.
+   *
+   * For opening something from code — a keyboard shortcut, a menu item —
+   * where there is no anchor for the browser to follow. Prefer a `<Link>`
+   * wherever one fits: it gets middle-click, "copy link" and the rest for
+   * free.
+   *
+   * Call it synchronously from the user's event handler. Browsers only allow
+   * a new tab during a user gesture, so after an `await` it is silently
+   * blocked.
+   *
+   * Opens with `noopener,noreferrer`, so the new tab gets no handle back to
+   * this one. Navigation blockers are not consulted — nothing here is being
+   * left. For a handle to the new window or other `window.open` features, call
+   * `window.open(router.resolveHref(options))` directly.
+   */
+  open<P extends RoutePath>(options: HrefOptions<P>): void {
+    window.open(this.resolveHref(options), "_blank", "noopener,noreferrer");
   }
 
   private resolveLocation<P extends RoutePath>(
-    options: NavigateOptions<P>,
+    options: HrefOptions<P>,
   ): { pathname: string; search: string | undefined } {
     const { to, search = {}, preserveSearch, params } = options;
 

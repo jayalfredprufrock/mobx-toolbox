@@ -1065,6 +1065,32 @@ describe("RouterStore", () => {
     });
   });
 
+  describe("open", () => {
+    test("open() opens the resolved URL in a new tab without an opener", async () => {
+      const open = vi.fn();
+      vi.stubGlobal("window", { open });
+      const { router } = await makeRouter("/about?tab=one");
+
+      router.open({ to: "/users/:id", params: { id: "7" }, preserveSearch: true });
+
+      expect(open).toHaveBeenCalledExactlyOnceWith(
+        "/users/7?tab=one",
+        "_blank",
+        "noopener,noreferrer",
+      );
+    });
+
+    test("open() takes no history-only options", async () => {
+      vi.stubGlobal("window", { open: vi.fn() });
+      const { router } = await makeRouter();
+
+      // @ts-expect-error — a new tab starts its own history
+      router.open({ to: "/about", replace: true });
+      // @ts-expect-error — a new tab starts its own history
+      router.open({ to: "/about", state: {} });
+    });
+  });
+
   describe("query computed", () => {
     test("query reflects location search as plain object", async () => {
       const history = createMemoryHistory({ initialEntries: ["/?a=1&b=2"] });

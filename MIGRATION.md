@@ -1029,6 +1029,32 @@ stored value through a PATCH-style save.
 
 ---
 
+### router — a `[WRAPPER]` renders inside the `[LOAD]` on its own level
+
+⚠️ A level declaring both `[WRAPPER]` and `[LOAD]` used to render the wrapper _outside_ the loader's
+slot. `WrapperProps` typed that level's `route.data` as guaranteed, but on a cold load the wrapper
+painted before the loader resolved (`undefined`, then the data), and a failing loader rendered its
+`[ERROR]` inside the wrapper with the data still missing.
+
+The wrapper now renders inside the slot, the same way a `[PAGE]` shares one with its own `[LOAD]`.
+Its data is present from the first render, and the loader's `[LOADING]` / `[ERROR]` replace the
+wrapper while it runs or fails. This compiles unchanged.
+
+Check each level that declares both:
+
+- **Delete workarounds.** A group used only to put the `[LOAD]` above or beside the wrapper, or a
+  wrapper's `route.data.x &&` guard, can go: `[WRAPPER]` and `[LOAD]` can share a level.
+- **Keep chrome up while its loader runs.** If the wrapper should stay on screen through the
+  loader's skeleton or error (tabs, a header), move the `[LOAD]` into a group below the wrapper. The
+  wrapper then can't read that data, which is correct: it was never there in time.
+
+  ```tsx
+  // before — wrapper visible during load
+  $surveyId: { [WRAPPER]: SurveyTabs, [LOAD]: loadSurvey, index: SurveyPage },
+  // after — same behaviour
+  $surveyId: { [WRAPPER]: SurveyTabs, _survey: { [LOAD]: loadSurvey, index: SurveyPage } },
+  ```
+
 ## Worth adopting (Phase 2 — propose first)
 
 ### table — `ColumnPin`, and `pinned` is never `undefined`

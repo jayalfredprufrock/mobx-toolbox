@@ -255,11 +255,16 @@ const applyLevel = (routeDef: Routes, level: RouteLevel, matchState?: MatchState
     ],
     outlets: [
       ...(matchState?.outlets ?? []),
-      routeDef[WRAPPER]
-        ? new Outlet({ component: routeDef[WRAPPER], errorComponent, loadingComponent, level })
-        : undefined,
+      // [LOAD] outside [WRAPPER]: the wrapper renders inside the slot that
+      // waits for its own level's data, which is what `WrapperProps` types as
+      // guaranteed. While that loader is pending or failed, its [LOADING] or
+      // [ERROR] stands in for the wrapper too — chrome that must survive its
+      // own loader belongs on a level above it (a group).
       routeDef[LOAD]
         ? new Outlet({ loader: routeDef[LOAD], errorComponent, loadingComponent, level })
+        : undefined,
+      routeDef[WRAPPER]
+        ? new Outlet({ component: routeDef[WRAPPER], errorComponent, loadingComponent, level })
         : undefined,
     ],
     levels: [

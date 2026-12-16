@@ -263,7 +263,7 @@ When multiple loaders exist in the outlet chain, their results are shallow-merge
 Where `[LOAD]` sits decides what it blocks:
 
 - **Inside a `[PAGE]` object** — the loader shares the page's outlet, so only that page waits.
-- **On a nesting-level route object** (`dashboard: { [LOAD]: ..., index: ... }`) — the loader gets its own outlet, and everything below it in the chain waits on it.
+- **On a nesting-level route object** (`dashboard: { [LOAD]: ..., index: ... }`) — the loader gets its own outlet, and everything below it in the chain waits on it — including a `[WRAPPER]` on the same level (see [below](#wrapper--per-segment-wrapper)).
 
 **Loaders do not re-run on search-param changes.** A navigation that changes only the query string (or history state) updates `router.location` and leaves the route — and therefore every loader and guard — alone. This is deliberate: loaders can't observe search params, so re-running them would be wasted work. Data that depends on `?page=2` or `?q=foo` belongs in a store computed off `router.query`, not in `[LOAD]`.
 
@@ -310,6 +310,19 @@ const routes = makeRoutes()({
 ```
 
 `[LAYOUT]` replaces the top-level page wrapper and inherits down the tree. `[WRAPPER]` wraps only the subtree where it appears and does not affect the layout.
+
+**A wrapper renders inside its own level's `[LOAD]`.** That level's data is guaranteed in `route.data` from the wrapper's first render — which is what `WrapperProps` types it as — so while the loader is pending or failed, its `[LOADING]` or `[ERROR]` stands in for the wrapper as well. When the chrome should stay on screen around its own loader (tabs over a skeleton, say), put the `[LOAD]` one level below the wrapper, in a [group](#_groups--config-without-a-segment):
+
+```tsx
+$surveyId: {
+  [WRAPPER]: SurveyTabs, // stays up while the survey loads — and can't read it
+  _survey: {
+    [LOAD]: loadSurvey,
+    index: SurveyPage,
+    responses: ResponsesPage,
+  },
+},
+```
 
 ## `level` — where a component sits in the tree
 
@@ -814,7 +827,7 @@ function AppSkeleton({ route }: LoadingProps) {
 }
 ````
 
-`[LOADING]` renders inside the `[LAYOUT]` and any wrappers ahead of it, so your app shell is present around the skeleton. With no `[LOADING]` anywhere, a minimal built-in `DefaultLoadingPage` (`<p>Loading...</p>`) renders — define a root-level `[LOADING]` to replace it.
+`[LOADING]` renders inside the `[LAYOUT]` and any wrappers above its level, so your app shell is present around the skeleton. With no `[LOADING]` anywhere, a minimal built-in `DefaultLoadingPage` (`<p>Loading...</p>`) renders — define a root-level `[LOADING]` to replace it.
 
 A `[LOADING]` component receives `{ route, level }` and **never `children`**. Outlets in a chain resolve in parallel, so a descendant can be ready while this slot is still waiting; rendering it would paint a page with incomplete `route.data`. `[ERROR]` components follow the same rule. The `level` is the slot's own — see [`level`](#level--where-a-component-sits-in-the-tree) — so a skeleton can shape itself to the section it stands in.
 

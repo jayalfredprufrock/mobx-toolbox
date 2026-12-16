@@ -6,8 +6,8 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import { Router } from "./components/router";
 import { makeRoutes } from "./make-routes";
 import { RouterStore } from "./router.store";
-import { LOAD, LOADING, PAGE, WRAPPER } from "./symbols";
-import type { LoadingProps, PageProps, WrapperProps } from "./types";
+import { ERROR, LOAD, LOADING, PAGE, WRAPPER } from "./symbols";
+import type { ErrorProps, LoadingProps, PageProps, WrapperProps } from "./types";
 
 const containers: HTMLElement[] = [];
 
@@ -144,5 +144,56 @@ describe("route levels reach the components that render at them", () => {
       await router.navigate({ to: "/surveys/:surveyId", params: { surveyId: "42" } });
     });
     expect(container.textContent).toBe("DETAIL");
+  });
+});
+
+describe("a [WRAPPER] waits for the [LOAD] at its own level", () => {
+  test("on a cold load, the wrapper's first render already has its level's data", async () => {
+    const seen: unknown[] = [];
+    const Survey = ({ route, children }: WrapperProps) => {
+      seen.push(route.data.survey);
+      return <div>{children}</div>;
+    };
+    let resolve!: (v: unknown) => void;
+    const routes = makeRoutes()({
+      $surveyId: {
+        [LOAD]: () => new Promise((r) => (resolve = r)).then((survey) => ({ survey })),
+        [WRAPPER]: Survey,
+        index: () => <span>PAGE</span>,
+      },
+    });
+
+    const { container } = await mount(routes, "/s1");
+    expect(seen).toEqual([]);
+    await act(async () => resolve("S-1"));
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((s) => s === "S-1")).toBe(true);
+    expect(container.textContent).toBe("PAGE");
+  });
+
+  test("a failing loader's [ERROR] replaces the wrapper at its level", async () => {
+    const Survey = ({ children }: WrapperProps) => (
+      <div>
+        <span>CHROME</span>
+        {children}
+      </div>
+    );
+    const Failed = ({ error }: ErrorProps) => <span>FAILED:{error.type}</span>;
+    const routes = makeRoutes()({
+      [ERROR]: Failed,
+      $surveyId: {
+        [LOAD]: () => Promise.reject(new Error("boom")),
+        [WRAPPER]: Survey,
+        index: () => <span>PAGE</span>,
+      },
+    });
+
+    const { container } = await mount(routes, "/s1");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(container.textContent).toBe("FAILED:LOAD");
   });
 });

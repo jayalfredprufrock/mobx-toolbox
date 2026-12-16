@@ -42,3 +42,13 @@ type Deep = { a: { b: { c: { d: { e: { f: number } } } } } };
 export const five: DotPath<Deep> = "a.b.c.d.e";
 // @ts-expect-error …so a sixth is not offered
 export const six: DotPath<Deep> = "a.b.c.d.e.f";
+
+// Methods are not columns; getters are.
+// @ts-expect-error a method
+export const method: DotPath<Session> = "toJSON";
+// @ts-expect-error a method on a nested model
+export const nestedMethod: DotPath<Session> = "variant.setData";
+export const getter: DotPath<Session> = "label";
+// An optional field holding a function is still a function.
+// @ts-expect-error an optional callback
+export const optionalFn: DotPath<{ a: number; onClick?: () => void }> = "onClick";

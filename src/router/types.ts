@@ -204,11 +204,14 @@ export interface Page extends Omit<RouteConfig, typeof WRAPPER> {
 /**
  * Navigation options for a `[REDIRECT]`.
  *
- * Deliberately path-agnostic: `to` is a plain `string` and `params` is
- * always optional, so a dynamic target types the same as a static one.
- * See the note on {@link RedirectTarget} for why this cannot be `RoutePath`.
+ * Deliberately path-agnostic: `to` is any string, or a `{ path, params }`
+ * pair with `params` always optional, so a dynamic target types the same as
+ * a static one. See the note on {@link RedirectTarget} for why this cannot be
+ * `RoutePath`.
  */
-export type RedirectOptions = Omit<NavigateOptions<string>, "params"> & { params?: Obj<string> };
+export type RedirectOptions = Omit<NavigateOptions<string>, "to"> & {
+  to: string | { path: string; params?: Obj<string> };
+};
 
 /**
  * What `[REDIRECT]` accepts: a path, full navigation options, or a function
@@ -257,26 +260,73 @@ export interface Routes extends RouteConfig {
 
 export type HasParam<T> = T extends `${string}:${string}` ? true : false;
 
-export type WithToAndParams<P extends RoutePath, T = {}> =
-  {} extends ExtractParams<P>
-    ? { to: P; params?: undefined } & Omit<T, "to" | "params">
-    : { to: P; params: ExtractParams<P> } & Omit<T, "to" | "params">;
+/**
+ * A destination: a static path as a bare string, or a `{ path, params }` pair
+ * for a path with `:params`, checked against its own route. What every `to`
+ * takes — on a link, `navigate()`, `resolveHref()`, `open()` and `redirect()`.
+ *
+ * ```tsx
+ * <Link to="/settings">Settings</Link>
+ * <Link to={{ path: "/users/:id", params: { id } }}>Profile</Link>
+ * ```
+ *
+ * It is an ordinary value, so a destination can be stored, passed through
+ * props or carried in menu data, and handed on as it is:
+ *
+ * ```tsx
+ * const actions: { label: string; to: LinkTo }[] = [
+ *   { label: "Settings", to: "/settings" },
+ *   { label: "Profile", to: { path: "/users/:id", params: { id } } },
+ * ];
+ *
+ * <Link to={action.to}>{action.label}</Link>;
+ * router.navigate({ to: action.to, replace: true });
+ * ```
+ *
+ * `LinkTo<"/a" | "/b/:id">` narrows it to some routes. Without a `MobxRouter`
+ * augmentation `RoutePath` is `string`: any string goes, and so does a pair
+ * with any path and optional `params`.
+ *
+ * A union with a member per route, taken whole by one non-generic signature.
+ * That is deliberate. Spreading the pair into sibling `to`/`params` props, or
+ * inferring a path type parameter from it, makes every call site walk every
+ * route — seconds of type-checking on a tree of a few hundred.
+ */
+export type LinkTo<P extends string = RoutePath> = string extends P
+  ? string | { path: string; params?: Obj<string> }
+  :
+      | Exclude<P, `${string}:${string}`>
+      | (P extends unknown
+          ? HasParam<P> extends true
+            ? { path: P; params: ExtractParams<P> }
+            : { path: P; params?: undefined }
+          : never);
 
 /**
  * Everything that determines *which URL* a navigation addresses: the
- * destination, its params, and the query string.
+ * destination and the query string.
  *
  * This is what {@link NavigateOptions} adds `replace` and `state` to, and all
  * that `router.resolveHref` and `router.open` take — a URL opened in a new tab
  * starts its own history, so neither of those has anything to act on there.
+ *
+ * `P` narrows the destination to some routes; `HrefOptions<string>` is the
+ * unchecked shape.
  */
-export type HrefOptions<P = string> = {
-  to: P;
+export type HrefOptions<P extends string = RoutePath> = {
+  to: LinkTo<P>;
+  /**
+   * Not an option: params travel inside `to`, as `{ path, params }`. Declared
+   * so that the v1 spelling — `params` beside `to` — is an error wherever it
+   * turns up, including on a stored object, where an excess property would
+   * otherwise pass unnoticed.
+   */
+  params?: never;
   search?: Record<string, string> | URLSearchParams;
   preserveSearch?: boolean;
-} & (HasParam<P> extends true ? { params: ExtractParams<P> } : { params?: undefined });
+};
 
-export type NavigateOptions<P = string> = HrefOptions<P> & {
+export type NavigateOptions<P extends string = RoutePath> = HrefOptions<P> & {
   /**
    * Replace the current history entry instead of pushing a new one.
    *

@@ -19,6 +19,14 @@ export const resolvePath = (to: string, params?: Obj): string => {
 };
 
 /**
+ * @internal The two spellings of a destination, as one: a bare string is a
+ * path with no params.
+ */
+export const splitTo = (
+  to: string | { path: string; params?: Obj<string> },
+): { path: string; params?: Obj<string> } => (typeof to === "string" ? { path: to } : to);
+
+/**
  * {@link resolvePath} without the throw: `undefined` when any `:param` has
  * no value. The idiom for "link it if we can address it, otherwise render
  * it as plain text".

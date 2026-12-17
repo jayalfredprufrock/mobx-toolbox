@@ -87,7 +87,7 @@ describe("route levels reach the components that render at them", () => {
     expect(seen).toBe("/org/:orgId");
 
     await act(async () => {
-      await router.navigate({ to: seen as any, params: { orgId: "9" } } as any);
+      await router.navigate({ to: { path: seen as any, params: { orgId: "9" } } } as any);
     });
     expect(router.activeRoute?.params).toEqual({ orgId: "9" });
   });
@@ -141,7 +141,7 @@ describe("route levels reach the components that render at them", () => {
     // the sibling outside the group renders without the chrome, with no
     // render-time conditional inside the wrapper to make it so
     await act(async () => {
-      await router.navigate({ to: "/surveys/:surveyId", params: { surveyId: "42" } });
+      await router.navigate({ to: { path: "/surveys/:surveyId", params: { surveyId: "42" } } });
     });
     expect(container.textContent).toBe("DETAIL");
   });

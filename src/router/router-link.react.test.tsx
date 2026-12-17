@@ -27,10 +27,8 @@ afterEach(() => {
 
 const Link = makeLinkComponent("a");
 
-// Without a MobxRouter augmentation `DynamicRoutePath` is `never`, so a
-// `:param` path (and any prop the element type doesn't declare, like
-// `disabled`) has to come in untyped here — the same `as any` the store
-// tests use for dynamic paths.
+// A prop the element type doesn't declare (`disabled` on an anchor) has to
+// come in untyped here.
 const LooseLink = Link as React.FC<any>;
 
 const mount = async <H extends History = MemoryHistory>(
@@ -89,9 +87,7 @@ describe("makeLinkComponent", () => {
 
   test("resolves :params into href", async () => {
     const { anchor, history } = await mount(() => (
-      <LooseLink to="/users/:id" params={{ id: "42" }}>
-        User
-      </LooseLink>
+      <LooseLink to={{ path: "/users/:id", params: { id: "42" } }}>User</LooseLink>
     ));
     expect(anchor.getAttribute("href")).toBe("/users/42");
 
@@ -150,6 +146,29 @@ describe("makeLinkComponent", () => {
 
     await click(anchor);
     expect(history.location.search).toBe("?q=hello&tab=one");
+  });
+
+  // a destination is an ordinary value: it can be built elsewhere and handed to `to`
+  test("takes a stored { path, params } destination", async () => {
+    const target = { path: "/users/:id", params: { id: "7" } };
+    const { anchor, history } = await mount(() => (
+      <Link to={target} search={{ tab: "a" }}>
+        User
+      </Link>
+    ));
+    expect(anchor.getAttribute("href")).toBe("/users/7?tab=a");
+
+    await click(anchor);
+    expect(history.location.pathname).toBe("/users/7");
+    expect(history.location.search).toBe("?tab=a");
+  });
+
+  test("a { path, params } destination is active by its pattern", async () => {
+    const { anchor } = await mount(
+      () => <Link to={{ path: "/users/:id", params: { id: "7" } }}>User</Link>,
+      "/users/7",
+    );
+    expect(anchor.getAttribute("aria-current")).toBe("page");
   });
 
   test("sets aria-current on the active path", async () => {

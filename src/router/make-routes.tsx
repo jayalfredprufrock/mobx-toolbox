@@ -16,7 +16,15 @@ import type {
   RoutePath,
   Routes,
 } from "./types";
-import { isComponent, isLazyComponent, isLeaf, isPage, isRedirect, resolvePath } from "./util";
+import {
+  isComponent,
+  isLazyComponent,
+  isLeaf,
+  isPage,
+  isRedirect,
+  resolvePath,
+  splitTo,
+} from "./util";
 
 // Declared locally rather than pulled from @types/node: this is a browser
 // build, and the reference exists only to be string-replaced by the consumer's
@@ -213,7 +221,7 @@ const makeRedirect = (target: RedirectTarget, state: MatchState): Redirect => {
     options = toRedirectOptions(target);
   }
 
-  const redirect = new Redirect(options as any);
+  const redirect = new Redirect(options);
   redirect.state = state;
   return redirect;
 };
@@ -541,7 +549,7 @@ const findRedirectLoop = (start: Addressable, entries: Addressable[]): string[] 
     const target = current.def[REDIRECT];
     if (typeof target === "function") return undefined;
 
-    const { to, params } = toRedirectOptions(target);
+    const { path: to, params } = splitTo(toRedirectOptions(target).to);
     // an unresolvable or unaddressable target is reported on its own entry
     if (unresolvedParam(to, params)) return undefined;
     current = findAddressable(resolvePath(to, params), entries);
@@ -593,12 +601,12 @@ const validateRedirects = (entries: Addressable[]): void => {
     const target = entry.def[REDIRECT];
     if (typeof target === "function") continue;
 
-    const { to, params } = toRedirectOptions(target);
+    const { path: to, params } = splitTo(toRedirectOptions(target).to);
     const unresolved = unresolvedParam(to, params);
     if (unresolved) {
       throw new Error(
         `[REDIRECT] at '${entry.at}' targets '${to}', but '${unresolved}' has no value. ` +
-          "Supply it in `params`, or use the function form to read it off the " +
+          "Supply it as `to: { path, params }`, or use the function form to read it off the " +
           "matched route: [REDIRECT]: (route) => ...",
       );
     }

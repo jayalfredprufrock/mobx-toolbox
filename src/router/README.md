@@ -61,7 +61,7 @@ const routes = makeRoutes()({
   },
 });
 
-router.navigate({ to: "/users/:id", params: { id: "42" } }); // typed path is "/users/:id"
+router.navigate({ to: { path: "/users/:id", params: { id: "42" } } }); // typed path is "/users/:id"
 ```
 
 The param value is available on `route.params` (and `router.pathParams`) without any prefix. A node has at most one dynamic key of its own, though its [groups](#_groups--config-without-a-segment) may each hold another.
@@ -398,8 +398,7 @@ Return either spelling — a path you have already substituted, as above, or a `
 
 ```tsx
 [REDIRECT]: (route) => ({
-  to: "/org/:orgId/overview",
-  params: { orgId: route.params.orgId },
+  to: { path: "/org/:orgId/overview", params: { orgId: route.params.orgId } },
   search: { from: "org" },
 }),
 ```
@@ -414,7 +413,7 @@ A `[GUARD]` that does nothing but `throw redirect(...)` is the older spelling of
 
 ### Redirect targets are validated at boot, not by the compiler
 
-Unlike `navigate()`, `<Link to>` and `redirect()`, a `[REDIRECT]` target is **not** path-checked by TypeScript: `to` is a plain `string` and `params` is optional, even after you augment `MobxRouter`.
+Unlike `navigate()`, `<Link to>` and `redirect()`, a `[REDIRECT]` target is **not** path-checked by TypeScript: `to` is any string, or a `{ path, params }` pair with any path and optional `params`, even after you augment `MobxRouter`.
 
 This is a hard constraint, not an oversight. `RoutePath` is derived from `MobxRouter["routes"]` — the same object `makeRoutes()` is inferring — so a `RoutePath` reference anywhere inside the `Routes` type makes the `R extends Routes` constraint depend on the route tree while inferring it. TypeScript gives up, reports TS7022, and types the whole tree `any`, taking every path in the app with it. Nothing reachable from `Routes` may name `RoutePath`; `router.types.test.ts` compiles an augmented fixture to keep it that way.
 
@@ -429,7 +428,7 @@ makeRoutes()({
   users: { $id: UserPage },
   legacy: { [REDIRECT]: "/users/:id" },
   // Error: [REDIRECT] at 'legacy' targets '/users/:id', but ':id' has no value.
-  //        Supply it in `params`, or use the function form…
+  //        Supply it as `to: { path, params }`, or use the function form…
 
   a: { [REDIRECT]: "/b" },
   b: { [REDIRECT]: "/a" },
@@ -1088,7 +1087,7 @@ the untyped `Route`.
 const router = useRouter(); // inside a component
 
 router.navigate({ to: "/dashboard" });
-router.navigate({ to: "/users/:id", params: { id: "42" } });
+router.navigate({ to: { path: "/users/:id", params: { id: "42" } } });
 router.navigate({ to: "/search", search: { q: "hello" } });
 router.navigate({ to: "/search", search: { q: "hello" }, preserveSearch: true }); // merge existing params
 router.navigate({ to: "/login", replace: true }); // replace history entry
@@ -1101,7 +1100,7 @@ loaders resolved, redirects followed, and `activeRoute` swapped. Await it to seq
 the page that actually ended up on screen:
 
 ```tsx
-await router.navigate({ to: "/orders/:id", params: { id } });
+await router.navigate({ to: { path: "/orders/:id", params: { id } } });
 analytics.track("order_viewed", { pathname: router.target?.pathname });
 ```
 
@@ -1205,7 +1204,7 @@ export const ButtonLink = makeLinkComponent('button');
 
 // Usage — `to` is typed as RoutePath after MobxRouter augmentation
 <Link to="/dashboard">Dashboard</Link>
-<Link to="/users/:id" params={{ id: "42" }}>User profile</Link>
+<Link to={{ path: "/users/:id", params: { id: "42" } }}>User profile</Link>
 <Link to="/about" exact>About</Link>  // exact=true for strict active matching
 ```
 
@@ -1214,6 +1213,53 @@ export const ButtonLink = makeLinkComponent('button');
 - Sets `href` on the rendered element
 - Calls `event.preventDefault()` and delegates to `router.navigate()` — on an unmodified primary click
 - Sets `aria-current="page"` when the route is active (uses `doesPathMatch`)
+
+### Destinations — `LinkTo`
+
+Every `to` takes a `LinkTo`: a static path as a bare string, or a `{ path, params }` pair for a path
+with `:params`, checked against its own route. It is the same on links, `navigate()`,
+`resolveHref()`, `open()` and `redirect()`.
+
+```tsx
+<Link to="/settings">Settings</Link>
+<Link to={{ path: "/users/:id", params: { id } }}>Profile</Link>
+
+<Link to="/users/:id">…</Link>                     // ✗ a dynamic path needs the pair form
+<Link to={{ path: "/users/:id" }}>…</Link>         // ✗ params missing
+```
+
+Because the params travel inside `to`, a destination is an ordinary value. It can be stored, passed
+through props or carried in menu data, and handed on as it is:
+
+```tsx
+import type { LinkTo } from "@mobx-toolbox/router";
+
+const actions: { label: string; to: LinkTo }[] = [
+  { label: "Settings", to: "/settings" },
+  { label: "Profile", to: { path: "/users/:id", params: { id } } },
+];
+
+actions.map((a) => <Link to={a.to}>{a.label}</Link>);
+
+router.navigate({ to: actions[0].to, replace: true });
+router.resolveHref({ to: actions[1].to });
+```
+
+A component that takes a destination declares a `LinkTo` prop and passes it along:
+
+```tsx
+interface FormLayoutProps {
+  back?: { label: string; to: LinkTo };
+}
+
+<Link to={back.to}>{back.label}</Link>;
+
+// or the link's whole prop set
+const NavItem = (props: LinkPropsBase<"a"> & { to: LinkTo }) => <Link {...props} />;
+```
+
+`LinkTo<"/a" | "/b/:id">` narrows it to some routes. Keep such a component non-generic: a
+`LinkTo<P>` for a type parameter `P` is not something a link can check.
 
 ### Navigation options as props
 
@@ -1228,7 +1274,7 @@ Everything `navigate()` takes beyond the destination is a prop, with the same me
 
 `search` and `preserveSearch` are reflected in the `href`, so a cmd-click opens the same URL a plain click would have navigated to. `replace` and `state` are not — a new tab starts its own history — and never reach the DOM as attributes.
 
-These names are reserved on link components: a wrapped component's own `replace`/`state`/`search`/`preserveSearch` props are shadowed, as `to`, `params` and `exact` already are.
+These names are reserved on link components: a wrapped component's own `replace`/`state`/`search`/`preserveSearch` props are shadowed, as `to` and `exact` already are. `params` is reserved too: it was a link prop in v1, and is rejected now so a leftover one is a compile error rather than a silently dropped prop.
 
 You can wrap an existing component (e.g., a UI library button) and pass default props:
 
@@ -1251,7 +1297,7 @@ Where there is no anchor to click — a keyboard shortcut on a selected row, say
 ```tsx
 onKeyDown={(event) => {
   if (event.key === "Enter" && event.shiftKey) {
-    router.open({ to: "/orders/:id", params: { id: selected.id } });
+    router.open({ to: { path: "/orders/:id", params: { id: selected.id } } });
   }
 }}
 ```
@@ -1475,7 +1521,9 @@ import type {
   RoutePrefix, // ...and every prefix of them, including levels that address no page
   StaticRoutePath, // paths without :params
   DynamicRoutePath, // paths with :params
-  NavigateOptions, // { to, params?, replace?, search?, preserveSearch?, state? }
+  LinkTo, // <P = RoutePath> a destination: a static path | { path, params } per route
+  HrefOptions, // <P = RoutePath> { to: LinkTo<P>, search?, preserveSearch? }
+  NavigateOptions, // <P = RoutePath> HrefOptions + { replace?, state? }
   MobxRouterConfig, // { history?, viewTransitions? }
   RouterErrorType, // "NOT_FOUND" | "GUARD" | "LOAD" | "RENDER" | "REDIRECT"
   RedirectTarget, // what [REDIRECT] accepts: path | options | (route) => path | options

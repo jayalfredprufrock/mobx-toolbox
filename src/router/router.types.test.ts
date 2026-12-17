@@ -181,8 +181,7 @@ describe.skipIf(!existsSync(tsc))(
   moved: { [REDIRECT]: { to: "/about", replace: true } },
   legacy: {
     [REDIRECT]: (route) => ({
-      to: "/org/:orgId/overview",
-      params: { orgId: route.params.orgId },
+      to: { path: "/org/:orgId/overview", params: { orgId: route.params.orgId } },
     }),
   },
   surveys: {
@@ -202,7 +201,7 @@ describe.skipIf(!existsSync(tsc))(
 
       // ── the augmentation narrows RoutePath to this app's own paths ──
       export const known = "/org/:orgId/overview" satisfies RoutePath;
-      export const withParams = redirect({ to: "/org/:orgId/overview", params: { orgId: "7" } });
+      export const withParams = redirect({ to: { path: "/org/:orgId/overview", params: { orgId: "7" } } });
       // @ts-expect-error — not a path in this route tree
       export const unknown = "/nope" satisfies RoutePath;
       // @ts-expect-error — a dynamic path requires params at real call sites
@@ -595,6 +594,111 @@ describe.skipIf(!existsSync(tsc))(
   () => {
     test("params, data and context resolve against the tree — every case in PROP_CASES", () => {
       expect(typecheckProps(batched(PROP_CASES))).toBe("");
+    });
+  },
+  120_000,
+);
+
+/**
+ * `to` is a `LinkTo` everywhere: a static path as a bare string, or a `{ path, params }` pair
+ * checked against its own route. One non-generic shape, so a destination is an ordinary value —
+ * stored, passed through props, carried in menu data — and goes wherever a `to` does.
+ */
+const targetFixture = (body: string) => `
+import { makeLinkComponent, makeRoutes, redirect } from ${JSON.stringify(join(routerDir, "index"))};
+import type { HrefOptions, LinkPropsBase, LinkTo, NavigateOptions, RoutePath, RouterStore } from ${JSON.stringify(join(routerDir, "index"))};
+
+const Page = () => null;
+
+export const routes = makeRoutes()({
+  index: Page,
+  about: Page,
+  org: { $orgId: { index: Page, projects: { $projectId: Page } } },
+});
+
+declare module ${JSON.stringify(join(routerDir, "types"))} {
+  interface MobxRouter {
+    routes: typeof routes;
+  }
+}
+
+declare const router: RouterStore;
+declare const orgId: string;
+declare const anyPath: RoutePath;
+declare const flag: boolean;
+const Link = makeLinkComponent("a");
+
+${body}
+`;
+
+describe.skipIf(!existsSync(tsc))(
+  "destinations — LinkTo",
+  () => {
+    test("a static path or a { path, params } pair, checked against its own route", () => {
+      expect(
+        compile(
+          targetFixture(`
+Link({ to: "/about" });
+Link({ to: { path: "/about" } });
+Link({ to: { path: "/org/:orgId", params: { orgId } }, search: { q: "1" }, replace: true });
+void router.navigate({ to: "/about", replace: true });
+void router.navigate({ to: { path: "/org/:orgId", params: { orgId } } });
+router.resolveHref({ to: { path: "/org/:orgId", params: { orgId } }, preserveSearch: true });
+router.open({ to: "/about" });
+export const r = redirect({ to: { path: "/org/:orgId", params: { orgId } } });
+
+// a destination held as a value goes wherever a \`to\` does
+const targets: LinkTo[] = [
+  "/about",
+  { path: "/org/:orgId", params: { orgId } },
+  { path: "/org/:orgId/projects/:projectId", params: { orgId, projectId: "1" } },
+];
+const t = targets[0]!;
+Link({ to: t, children: "x" });
+Link({ to: flag ? "/about" : { path: "/org/:orgId", params: { orgId } } });
+void router.navigate({ to: t, replace: true });
+router.resolveHref({ to: t });
+router.open({ to: t });
+export const r2 = redirect({ to: t });
+
+// narrowed to some routes, and still a LinkTo
+const narrow: LinkTo<"/about" | "/org/:orgId"> = { path: "/org/:orgId", params: { orgId } };
+void router.navigate({ to: narrow });
+const options: NavigateOptions = { to: narrow, replace: true };
+const href: HrefOptions<"/org/:orgId"> = { to: { path: "/org/:orgId", params: { orgId } } };
+void options; void href;
+
+// a component's own props forward as they are
+export const wrapped = (props: LinkPropsBase<"a"> & { to: LinkTo }) => Link(props);
+wrapped({ to: "/about", className: "x" });
+
+// @ts-expect-error — a dynamic path is not a destination without its params
+Link({ to: "/org/:orgId" });
+// @ts-expect-error — nor is the pair without them
+Link({ to: { path: "/org/:orgId" } });
+// @ts-expect-error — a static route takes none
+Link({ to: { path: "/about", params: { orgId } } });
+// @ts-expect-error — not a route
+Link({ to: "/abut" });
+// @ts-expect-error — not a route
+Link({ to: { path: "/orgs/:orgId", params: { orgId } } });
+// @ts-expect-error — wrong param name
+void router.navigate({ to: { path: "/org/:orgId", params: { org: orgId } } });
+// @ts-expect-error — some route, with nothing to say which params it needs
+Link({ to: anyPath });
+// @ts-expect-error — the v1 spelling: params beside \`to\`
+Link({ to: "/about", params: { orgId } });
+// @ts-expect-error — the v1 spelling
+void router.navigate({ to: "/org/:orgId", params: { orgId } });
+// @ts-expect-error — stored destinations are checked where they are written
+export const missing: LinkTo = { path: "/org/:orgId/projects/:projectId", params: { orgId } };
+// @ts-expect-error — not a route
+void router.navigate({ to: "/abut" });
+// @ts-expect-error — outside the narrowed set
+export const outside: LinkTo<"/about"> = { path: "/org/:orgId", params: { orgId } };
+`),
+        ),
+      ).toBe("");
     });
   },
   120_000,

@@ -1,13 +1,7 @@
 import { observer } from "mobx-react-lite";
 import React, { useCallback } from "react";
-import type {
-  DynamicRoutePath,
-  HrefOptions,
-  ExtractParams,
-  NavigateOptions,
-  RoutePath,
-  StaticRoutePath,
-} from "../types";
+import type { LinkTo, NavigateOptions } from "../types";
+import { splitTo } from "../util";
 import { useRouter } from "./router";
 
 /**
@@ -36,10 +30,10 @@ export type LinkPropsBase<
   I extends React.ElementType = C,
 > = PassthroughProps<C> &
   // `replace`, `state`, `search` and `preserveSearch` — everything
-  // `navigate()` takes beyond the destination itself, which `to` and
-  // `params` carry. Derived rather than restated so a new navigate option
-  // reaches links without a second edit.
-  Omit<NavigateOptions<string>, "to" | "params"> & {
+  // `navigate()` takes beyond the destination itself, which `to` carries.
+  // Derived rather than restated so a new navigate option reaches links
+  // without a second edit.
+  Omit<NavigateOptions<string>, "to"> & {
     exact?: boolean;
     ref?: React.Ref<React.ComponentRef<I>>;
     /**
@@ -50,17 +44,14 @@ export type LinkPropsBase<
     onClick?: (event: React.MouseEvent<HTMLElement>) => void;
   };
 
-// function overloading is much faster than leveraging conditional types
-// but once the typescript go compiler is released and performance is no
-// longer an issue, it might make sense to simplify this a bit so it can
-// be more easily consumed by users
+/**
+ * One non-generic signature: `to` is a {@link LinkTo}, a static path or a `{ path, params }` pair.
+ *
+ * It used to be two overloads over sibling `to`/`params` props. Keeping the pair inside `to` is what
+ * lets a destination be an ordinary value, and what keeps this cheap to check — see `LinkTo`.
+ */
 export interface LinkComponent<C extends React.ElementType, I extends React.ElementType = C> {
-  <P extends StaticRoutePath>(
-    props: LinkPropsBase<C, I> & { to: P; params?: undefined },
-  ): React.ReactNode;
-  <P extends DynamicRoutePath>(
-    props: LinkPropsBase<C, I> & { to: P; params: ExtractParams<P> },
-  ): React.ReactNode;
+  (props: LinkPropsBase<C, I> & { to: LinkTo }): React.ReactNode;
 }
 
 // final thing to do is make sure refs still work in React 19
@@ -74,7 +65,7 @@ export const makeLinkComponent = <C extends React.ElementType, I extends React.E
   },
 ) => {
   return observer(
-    ({ to, params, exact, replace, state, search, preserveSearch, children, ...props }: any) => {
+    ({ to, exact, replace, state, search, preserveSearch, children, ...props }: any) => {
       const router = useRouter();
       const mergedProps = { ...baseProps, ...props };
 
@@ -85,13 +76,14 @@ export const makeLinkComponent = <C extends React.ElementType, I extends React.E
       if (props.role !== "link") {
         mergedProps.href = router.resolveHref({
           to,
-          params,
           search,
           preserveSearch,
-        } as HrefOptions<RoutePath>);
+        });
       }
 
-      if (router.doesPathMatch(to, exact)) {
+      // `any`: this file is compiled inside the consumer's program too, where `RoutePath` is their
+      // union and a plain `string` is not one of its members
+      if (router.doesPathMatch(splitTo(to).path as any, exact)) {
         mergedProps["aria-current"] = "page";
       }
 
@@ -136,25 +128,13 @@ export const makeLinkComponent = <C extends React.ElementType, I extends React.E
           // want to sequence work after the navigation lands
           void router.navigate({
             to,
-            params,
             replace,
             state,
             search,
             preserveSearch,
-          } as HrefOptions<RoutePath>);
+          });
         },
-        [
-          router,
-          to,
-          params,
-          replace,
-          state,
-          search,
-          preserveSearch,
-          props.disabled,
-          onClick,
-          hasHref,
-        ],
+        [router, to, replace, state, search, preserveSearch, props.disabled, onClick, hasHref],
       );
 
       return React.createElement(C, mergedProps, children);

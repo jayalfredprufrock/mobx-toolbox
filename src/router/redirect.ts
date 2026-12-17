@@ -1,7 +1,7 @@
 import type { MatchState } from "./make-routes";
-import type { NavigateOptions, RoutePath } from "./types";
+import type { NavigateOptions, RedirectOptions } from "./types";
 
-export class Redirect<P extends RoutePath = RoutePath> {
+export class Redirect {
   /**
    * @internal matched-prefix state, set when the matcher throws this for a
    * `[REDIRECT]` leaf. Used to render the error route if the redirect fails.
@@ -10,8 +10,8 @@ export class Redirect<P extends RoutePath = RoutePath> {
   /** @internal level index of the guard that threw, for depth-aware bubbling */
   depth?: number;
 
-  constructor(readonly options: NavigateOptions<P>) {}
+  // the structural shape: a `[REDIRECT]` leaf builds one too, from a target no route tree checked
+  constructor(readonly options: RedirectOptions) {}
 }
 
-export const redirect = <P extends RoutePath>(options: NavigateOptions<P>): Redirect<P> =>
-  new Redirect(options);
+export const redirect = (options: NavigateOptions): Redirect => new Redirect(options);

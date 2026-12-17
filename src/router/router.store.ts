@@ -28,12 +28,13 @@ import type {
   HrefOptions,
   NavigateOptions,
   NavigationBlocker,
+  RedirectOptions,
   Obj,
   RoutePath,
   RouteTarget,
   Routes,
 } from "./types";
-import { resolvePath } from "./util";
+import { resolvePath, splitTo } from "./util";
 
 /**
  * How many redirects one navigation may chain through before the router
@@ -351,7 +352,7 @@ export class RouterStore {
    * ended up on screen.
    *
    * ```ts
-   * await router.navigate({ to: "/orders/:id", params: { id } });
+   * await router.navigate({ to: { path: "/orders/:id", params: { id } } });
    * announce(`Now viewing ${router.target?.pathname}`);
    * ```
    *
@@ -390,7 +391,7 @@ export class RouterStore {
    * without one the re-render is left on React's scheduler, so a test reading
    * the DOM still needs its usual `act` / `waitFor`.
    */
-  navigate<P extends RoutePath>(options: NavigateOptions<P>): Promise<boolean> {
+  navigate(options: NavigateOptions): Promise<boolean> {
     // resolved up front so an unresolvable `to` still throws synchronously
     // even with a blocker registered — deferring it past the handler's
     // `await` would turn a caller bug into a rejected promise
@@ -423,7 +424,7 @@ export class RouterStore {
    * with a plain `try`/`catch`. An async method would turn that throw into
    * a rejection and the [ERROR] route would never render.
    */
-  private navigateNow<P extends RoutePath>(options: NavigateOptions<P>): Promise<boolean> {
+  private navigateNow(options: RedirectOptions): Promise<boolean> {
     // navigating to the current URL attaches no new information — skip
     // the navigation (and its view transition) entirely so redundant
     // navigations (e.g. clicking an already-active link) cause no churn
@@ -453,7 +454,7 @@ export class RouterStore {
     await when(() => !this.navigating);
   }
 
-  _navigate<P extends RoutePath>(options: NavigateOptions<P>): void {
+  _navigate(options: RedirectOptions): void {
     const location = this.resolveLocation(options);
 
     if (options.replace) {
@@ -707,7 +708,7 @@ export class RouterStore {
    * Goes through `history.createHref`, so the string is one the browser can
    * follow as-is: under a hash history it is `#/users/1`, not `/users/1`.
    */
-  resolveHref<P extends RoutePath>(options: HrefOptions<P>): string {
+  resolveHref(options: HrefOptions): string {
     return this.history.createHref(this.resolveLocation(options));
   }
 
@@ -729,14 +730,16 @@ export class RouterStore {
    * left. For a handle to the new window or other `window.open` features, call
    * `window.open(router.resolveHref(options))` directly.
    */
-  open<P extends RoutePath>(options: HrefOptions<P>): void {
+  open(options: HrefOptions): void {
     window.open(this.resolveHref(options), "_blank", "noopener,noreferrer");
   }
 
-  private resolveLocation<P extends RoutePath>(
-    options: HrefOptions<P>,
-  ): { pathname: string; search: string | undefined } {
-    const { to, search = {}, preserveSearch, params } = options;
+  private resolveLocation(options: Pick<RedirectOptions, "to" | "search" | "preserveSearch">): {
+    pathname: string;
+    search: string | undefined;
+  } {
+    const { search = {}, preserveSearch } = options;
+    const { path, params } = splitTo(options.to);
 
     const searchParams = search instanceof URLSearchParams ? search : new URLSearchParams(search);
 
@@ -749,12 +752,12 @@ export class RouterStore {
     }
 
     return {
-      pathname: resolvePath(to, params),
+      pathname: resolvePath(path, params),
       search: searchParams.size ? `?${searchParams.toString()}` : undefined,
     };
   }
 
-  private isCurrentLocation<P extends RoutePath>(options: NavigateOptions<P>): boolean {
+  private isCurrentLocation(options: RedirectOptions): boolean {
     if (!this.location) return false;
 
     const target = this.resolveLocation(options);

@@ -139,8 +139,7 @@ describe("matchRoute", () => {
         $orgId: {
           index: {
             [REDIRECT]: (route) => ({
-              to: "/org/:orgId/home",
-              params: { orgId: route.params.orgId },
+              to: { path: "/org/:orgId/home", params: { orgId: route.params.orgId } },
             }),
           },
           home: PageA,
@@ -154,8 +153,7 @@ describe("matchRoute", () => {
     } catch (e) {
       expect(e).toBeInstanceOf(Redirect);
       expect((e as Redirect).options).toEqual({
-        to: "/org/:orgId/home",
-        params: { orgId: "7" },
+        to: { path: "/org/:orgId/home", params: { orgId: "7" } },
       });
     }
   });
@@ -651,7 +649,7 @@ describe("makeRoutes redirect validation", () => {
     expect(() =>
       makeRoutes()({
         users: { $id: PageA },
-        old: { [REDIRECT]: { to: "/users/:id", params: { id: "42" } } },
+        old: { [REDIRECT]: { to: { path: "/users/:id", params: { id: "42" } } } },
       }),
     ).not.toThrow();
   });
@@ -791,7 +789,9 @@ describe("Redirect", () => {
     // router.types.test.ts. `params` is therefore optional and an
     // unresolvable `to` is caught at runtime, as a REDIRECT RouterError.
     const staticPath = { to: "/about" } satisfies RedirectTarget;
-    const dynamicPath = { to: "/users/:id", params: { id: "7" } } satisfies RedirectTarget;
+    const dynamicPath = {
+      to: { path: "/users/:id", params: { id: "7" } },
+    } satisfies RedirectTarget;
     const unresolvable = { to: "/users/:id" } satisfies RedirectTarget;
 
     expect([staticPath, dynamicPath, unresolvable]).toHaveLength(3);
@@ -861,6 +861,22 @@ describe("RouterStore", () => {
     test("sets route params for dynamic segment", async () => {
       const { router } = await makeRouter("/users/99");
       expect(router.activeRoute?.params).toEqual({ id: "99" });
+    });
+
+    test("a guard can redirect to a { path, params } destination", async () => {
+      const guardRoutes = makeRoutes()({
+        secret: {
+          [GUARD]: async () => {
+            throw redirect({ to: { path: "/users/:id", params: { id: "7" } } });
+          },
+          [PAGE]: PageA,
+        },
+        users: { $id: PageB },
+      });
+      const history = createMemoryHistory({ initialEntries: ["/secret"] });
+      const router = new RouterStore({ history });
+      await router.initialize(guardRoutes);
+      expect(router.activeRoute?.params).toEqual({ id: "7" });
     });
 
     test("navigates on Redirect thrown by guard", async () => {
@@ -957,6 +973,14 @@ describe("RouterStore", () => {
       expect(history.index).toBe(0);
     });
 
+    test("a stored { path, params } destination navigates and resolves", async () => {
+      const { router, history } = await makeRouter("/");
+      const target = { path: "/users/:id", params: { id: "42" } };
+      expect(router.resolveHref({ to: target, search: { q: "1" } })).toBe("/users/42?q=1");
+      await router.navigate({ to: target });
+      expect(history.location.pathname).toBe("/users/42");
+    });
+
     test("search params appear in location", async () => {
       const { router, history } = await makeRouter("/");
       void router.navigate({ to: "/about", search: { q: "hello" } });
@@ -965,18 +989,18 @@ describe("RouterStore", () => {
 
     test("resolves :params into the pathname", async () => {
       const { router, history } = await makeRouter("/");
-      void router.navigate({ to: "/users/:id", params: { id: "42" } });
+      void router.navigate({ to: { path: "/users/:id", params: { id: "42" } } });
       expect(history.location.pathname).toBe("/users/42");
     });
 
-    test("requires params for dynamic paths at both type and runtime level", async () => {
+    // the type-level half — a dynamic path is not a destination without its
+    // params — needs an augmented tree, and lives in router.types.test.ts
+    test("a dynamic path without params throws", async () => {
       const { router } = await makeRouter("/");
-      // @ts-expect-error — "/users/:id" requires params
       expect(() => router.navigate({ to: "/users/:id" })).toThrow("Parameter ':id' not specified");
-      // @ts-expect-error — params must not be passed for static paths
-      void router.navigate({ to: "/about", params: { id: "42" } });
-      // @ts-expect-error — redirect enforces params the same way
-      expect(redirect({ to: "/users/:id" })).toBeInstanceOf(Redirect);
+      expect(() => router.navigate({ to: { path: "/users/:id" } })).toThrow(
+        "Parameter ':id' not specified",
+      );
     });
 
     test("navigating to the current URL is a no-op", async () => {
@@ -1071,7 +1095,7 @@ describe("RouterStore", () => {
       vi.stubGlobal("window", { open });
       const { router } = await makeRouter("/about?tab=one");
 
-      router.open({ to: "/users/:id", params: { id: "7" }, preserveSearch: true });
+      router.open({ to: { path: "/users/:id", params: { id: "7" } }, preserveSearch: true });
 
       expect(open).toHaveBeenCalledExactlyOnceWith(
         "/users/7?tab=one",
@@ -1293,7 +1317,7 @@ describe("error handling", () => {
         [LAYOUT]: AppShell,
         [ERROR]: RootErrorPage,
         [GUARD]: async () => {
-          // @ts-expect-error — redirect enforces params; this is the runtime failure
+          // unresolvable: no params for `:id`
           throw redirect({ to: "/users/:id" });
         },
         admin: { [LAYOUT]: AdminLayout, [ERROR]: AdminErrorPage, users: PageA },
@@ -1315,8 +1339,7 @@ describe("error handling", () => {
           $orgId: {
             index: {
               [REDIRECT]: (route) => ({
-                to: "/org/:orgId/home",
-                params: { orgId: route.params.orgId },
+                to: { path: "/org/:orgId/home", params: { orgId: route.params.orgId } },
               }),
             },
             home: PageA,
@@ -1339,8 +1362,7 @@ describe("error handling", () => {
           $orgId: {
             index: {
               [REDIRECT]: (route) => ({
-                to: "/org/:orgId/home",
-                params: { orgId: route.params.orgId },
+                to: { path: "/org/:orgId/home", params: { orgId: route.params.orgId } },
               }),
             },
             home: PageA,
@@ -1352,7 +1374,7 @@ describe("error handling", () => {
       await router.initialize(routes);
       expect(router.activeRoute?.path).toBe("about");
 
-      await router.navigate({ to: "/org/:orgId" as any, params: { orgId: "7" } } as any);
+      await router.navigate({ to: { path: "/org/:orgId", params: { orgId: "7" } } });
       expect(router.activeRoute?.path).toBe("org/7/home");
 
       // /org/7 renders nothing of its own — it must not hold an entry, or
@@ -3091,7 +3113,9 @@ describe("runtime redirect loops", () => {
       page: {
         $n: {
           [GUARD]: async (route: any) => {
-            throw redirect({ to: "/page/:n", params: { n: String(Number(route.params.n) + 1) } });
+            throw redirect({
+              to: { path: "/page/:n", params: { n: String(Number(route.params.n) + 1) } },
+            });
           },
           index: PageB,
         },
@@ -3099,7 +3123,7 @@ describe("runtime redirect loops", () => {
     });
     const { router } = await makeRouter(routes);
 
-    await router.navigate({ to: "/page/:n" as any, params: { n: "0" } } as any);
+    await router.navigate({ to: { path: "/page/:n", params: { n: "0" } } });
 
     expect(router.isNavigating).toBe(false);
     expect(router.activeRoute?.error?.type).toBe("REDIRECT");

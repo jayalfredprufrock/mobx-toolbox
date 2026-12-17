@@ -391,6 +391,8 @@ const form = useForm(schema, config);
 
 // useFormContext — access current form inside children of MobxForm
 const form = useFormContext();
+// pass the schema type for a typed form (unchecked, like any typed context read)
+const settings = useFormContext<typeof SettingsSchema>();
 ```
 
 ## Key types

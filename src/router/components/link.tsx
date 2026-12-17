@@ -45,7 +45,7 @@ export type LinkPropsBase<
   };
 
 /**
- * One non-generic signature: `to` is a {@link LinkTo}, a static path or a `{ path, params }` pair.
+ * One non-generic signature: `to` is a {@link LinkTo}: a static path, a `{ path, params }` pair or a same-origin `URL`.
  *
  * It used to be two overloads over sibling `to`/`params` props. Keeping the pair inside `to` is what
  * lets a destination be an ordinary value, and what keeps this cheap to check — see `LinkTo`.
@@ -83,7 +83,11 @@ export const makeLinkComponent = <C extends React.ElementType, I extends React.E
 
       // `any`: this file is compiled inside the consumer's program too, where `RoutePath` is their
       // union and a plain `string` is not one of its members
-      if (router.doesPathMatch(splitTo(to).path as any, exact)) {
+      if (
+        to instanceof URL
+          ? router.doesUrlMatch(to, exact)
+          : router.doesPathMatch(splitTo(to).path as any, exact)
+      ) {
         mergedProps["aria-current"] = "page";
       }
 

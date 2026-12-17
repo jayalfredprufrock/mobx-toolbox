@@ -1217,7 +1217,8 @@ export const ButtonLink = makeLinkComponent('button');
 ### Destinations — `LinkTo`
 
 Every `to` takes a `LinkTo`: a static path as a bare string, or a `{ path, params }` pair for a path
-with `:params`, checked against its own route. It is the same on links, `navigate()`,
+with `:params`, checked against its own route. A concrete address is a third form, a
+[`URL`](#a-concrete-address--url). It is the same on links, `navigate()`,
 `resolveHref()`, `open()` and `redirect()`.
 
 ```tsx
@@ -1260,6 +1261,42 @@ const NavItem = (props: LinkPropsBase<"a"> & { to: LinkTo }) => <Link {...props}
 
 `LinkTo<"/a" | "/b/:id">` narrows it to some routes. Keep such a component non-generic: a
 `LinkTo<P>` for a type parameter `P` is not something a link can check.
+
+#### A concrete address — `URL`
+
+Some destinations aren't route patterns. The app already holds them as a full address, most often
+a login round trip's `?redirect=`. Pass those as a `URL`. A `URL` is never mistaken for a typed
+route string, so no cast is needed:
+
+```ts
+// the guard records where the user was, from the router's location
+throw redirect({
+  to: "/login",
+  search: { redirect: router.location.pathname + router.location.search },
+});
+
+// after login, go back
+const back = new URL(router.query.redirect ?? "/", location.origin);
+router.navigate({
+  to: back.origin === location.origin ? back : new URL("/", location.origin),
+  replace: true,
+});
+```
+
+- **It isn't checked against the route tree.** A URL that no route matches lands the `[ERROR]`
+  route, as any unmatched location does.
+- **`pathname` and `search` are the app location** under every history type. Under a hash
+  history, `new URL("/users/1", location.origin)` still means `#/users/1`. The hash is ignored, as
+  string targets have none.
+- **`search` merges over the URL's own query**, and wins on a clashing key. `preserveSearch` merges
+  the current query under both. Neither changes the `URL` you passed.
+- **A URL from another origin throws**, from links, `navigate()`, `resolveHref()`, `open()` and
+  `redirect()`. A guard's cross-origin `redirect()` lands `[ERROR]` as a `"REDIRECT"` error. A
+  `?redirect=` value is attacker-controlled: `new URL("//evil.example", location.origin)` has a
+  foreign origin. So check the origin first and fall back, as above, rather than letting a crafted
+  link throw on the login screen. Use a plain anchor for an external link.
+- On a link, `aria-current` compares the URL's pathname literally: a `:` in it is a character, not
+  a param.
 
 ### Navigation options as props
 
@@ -1521,7 +1558,7 @@ import type {
   RoutePrefix, // ...and every prefix of them, including levels that address no page
   StaticRoutePath, // paths without :params
   DynamicRoutePath, // paths with :params
-  LinkTo, // <P = RoutePath> a destination: a static path | { path, params } per route
+  LinkTo, // <P = RoutePath> a destination: a static path | { path, params } per route | URL
   HrefOptions, // <P = RoutePath> { to: LinkTo<P>, search?, preserveSearch? }
   NavigateOptions, // <P = RoutePath> HrefOptions + { replace?, state? }
   MobxRouterConfig, // { history?, viewTransitions? }

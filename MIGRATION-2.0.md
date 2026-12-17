@@ -89,3 +89,8 @@ Link components have one signature instead of two overloads, so a mistake report
   stored route target through — type the target as `LinkTo` and drop the cast.
 - Props shaped `{ onClick: () => router.navigate(…) }` that only navigate — a `to: LinkTo` rendered
   as a link gives a real `href` (cmd-click, copy link) instead.
+- `to: x as LinkTo` (or `as RoutePath`) casts of a concrete URL, typically a login `?redirect=`
+  value. Since 2.x a `URL` is a destination: `new URL(x, location.origin)`, with an origin check
+  and fallback because the value is untrusted (see the router README, "A concrete address").
+  While there, consider storing `pathname + search` in `?redirect=` so the user's query survives
+  login. A cast string with a `?` in it was a pathname containing `?`.

@@ -262,3 +262,63 @@ describe("makeLinkComponent", () => {
     expect(history.location.pathname).toBe("/");
   });
 });
+
+describe("makeLinkComponent with a URL", () => {
+  const url = (path: string) => new URL(path, location.origin);
+
+  test("href is the URL's pathname and query", async () => {
+    const { anchor } = await mount(() => <Link to={url("/users/7?tab=x#h")}>u</Link>);
+    expect(anchor.getAttribute("href")).toBe("/users/7?tab=x");
+  });
+
+  test("href goes through the hash history", async () => {
+    const { anchor } = await mount(
+      () => <Link to={url("/users/7?tab=x")}>u</Link>,
+      "/",
+      createHashHistory(),
+    );
+    expect(anchor.getAttribute("href")).toBe("#/users/7?tab=x");
+  });
+
+  test("clicking navigates to it", async () => {
+    const { anchor, history } = await mount(() => <Link to={url("/users/7?tab=x")}>u</Link>);
+    await click(anchor);
+    expect(history.location.pathname).toBe("/users/7");
+    expect(history.location.search).toBe("?tab=x");
+  });
+
+  test("aria-current compares the concrete pathname", async () => {
+    const active = await mount(() => <Link to={url("/users/7")}>u</Link>, "/users/7");
+    expect(active.anchor.getAttribute("aria-current")).toBe("page");
+    const other = await mount(() => <Link to={url("/users/8")}>u</Link>, "/users/7");
+    expect(other.anchor.getAttribute("aria-current")).toBeNull();
+    const prefix = await mount(() => <Link to={url("/users/")}>u</Link>, "/users/7");
+    expect(prefix.anchor.getAttribute("aria-current")).toBe("page");
+    const exact = await mount(
+      () => (
+        <Link to={url("/users")} exact>
+          u
+        </Link>
+      ),
+      "/users/7",
+    );
+    expect(exact.anchor.getAttribute("aria-current")).toBeNull();
+  });
+
+  test("a ':' in the URL is literal, not a param", async () => {
+    const { anchor } = await mount(() => <Link to={url("/users/:x")}>u</Link>, "/users/7");
+    expect(anchor.getAttribute("aria-current")).toBeNull();
+  });
+
+  test("a cross-origin URL throws during render", async () => {
+    const error = console.error;
+    console.error = () => {};
+    try {
+      await expect(
+        mount(() => <Link to={new URL("https://evil.test/users/7")}>u</Link>),
+      ).rejects.toThrow("origin is not this app's");
+    } finally {
+      console.error = error;
+    }
+  });
+});

@@ -287,20 +287,34 @@ export type HasParam<T> = T extends `${string}:${string}` ? true : false;
  * augmentation `RoutePath` is `string`: any string goes, and so does a pair
  * with any path and optional `params`.
  *
+ * A `URL` is the third form: a concrete address the app already holds, such
+ * as a `?redirect=` value, rather than a route pattern. It is not checked
+ * against the route tree; one no route matches lands the `[ERROR]` route.
+ * Its `pathname` and `search` are the app location under every history type
+ * (hash history included); its hash is ignored, as string targets have none.
+ * A `URL` whose origin isn't `location.origin` throws — see the README on
+ * validating an untrusted value first.
+ *
+ * ```ts
+ * router.navigate({ to: new URL(query.redirect ?? "/", location.origin) });
+ * ```
+ *
  * A union with a member per route, taken whole by one non-generic signature.
  * That is deliberate. Spreading the pair into sibling `to`/`params` props, or
  * inferring a path type parameter from it, makes every call site walk every
  * route — seconds of type-checking on a tree of a few hundred.
  */
-export type LinkTo<P extends string = RoutePath> = string extends P
-  ? string | { path: string; params?: Obj<string> }
-  :
-      | Exclude<P, `${string}:${string}`>
-      | (P extends unknown
-          ? HasParam<P> extends true
-            ? { path: P; params: ExtractParams<P> }
-            : { path: P; params?: undefined }
-          : never);
+export type LinkTo<P extends string = RoutePath> =
+  | URL
+  | (string extends P
+      ? string | { path: string; params?: Obj<string> }
+      :
+          | Exclude<P, `${string}:${string}`>
+          | (P extends unknown
+              ? HasParam<P> extends true
+                ? { path: P; params: ExtractParams<P> }
+                : { path: P; params?: undefined }
+              : never));
 
 /**
  * Everything that determines *which URL* a navigation addresses: the

@@ -28,13 +28,12 @@ import type {
   HrefOptions,
   NavigateOptions,
   NavigationBlocker,
-  RedirectOptions,
   Obj,
   RoutePath,
   RouteTarget,
   Routes,
 } from "./types";
-import { resolvePath, splitTo } from "./util";
+import { resolvePath, resolveUrl, splitTo } from "./util";
 
 /**
  * How many redirects one navigation may chain through before the router
@@ -69,11 +68,16 @@ const toTarget = (route: Route, pathname: string): RouteTarget => ({
  * value. Shared by `doesPathMatch` and `doesTargetMatch` so the two can only
  * differ in which clock they read.
  */
-const matchesSegments = (path: string, segments: string[], exact?: boolean): boolean => {
+const matchesSegments = (
+  path: string,
+  segments: string[],
+  exact?: boolean,
+  literal?: boolean,
+): boolean => {
   const parts = path.slice(1).split("/");
 
   return (
-    parts.every((part, i) => part === segments[i] || part.startsWith(":")) &&
+    parts.every((part, i) => part === segments[i] || (!literal && part.startsWith(":"))) &&
     segments.length >= parts.length &&
     (!exact || parts.length === segments.length)
   );
@@ -343,6 +347,16 @@ export class RouterStore {
   }
 
   /**
+   * @internal {@link doesPathMatch} for a concrete pathname — a `URL`
+   * destination's — where a `:` is part of a segment, not a param. A trailing
+   * slash is ignored, as the router strips it on landing.
+   */
+  doesUrlMatch(url: URL, exact?: boolean): boolean {
+    const pathname = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+    return matchesSegments(pathname, this.activeSegments, exact, true);
+  }
+
+  /**
    * Navigates to `options`, resolving `true` once the navigation has
    * **landed** — or `false` as soon as a {@link block}er declines it.
    *
@@ -424,7 +438,7 @@ export class RouterStore {
    * with a plain `try`/`catch`. An async method would turn that throw into
    * a rejection and the [ERROR] route would never render.
    */
-  private navigateNow(options: RedirectOptions): Promise<boolean> {
+  private navigateNow(options: NavigateOptions<string>): Promise<boolean> {
     // navigating to the current URL attaches no new information — skip
     // the navigation (and its view transition) entirely so redundant
     // navigations (e.g. clicking an already-active link) cause no churn
@@ -454,7 +468,7 @@ export class RouterStore {
     await when(() => !this.navigating);
   }
 
-  _navigate(options: RedirectOptions): void {
+  _navigate(options: NavigateOptions<string>): void {
     const location = this.resolveLocation(options);
 
     if (options.replace) {
@@ -734,14 +748,29 @@ export class RouterStore {
     window.open(this.resolveHref(options), "_blank", "noopener,noreferrer");
   }
 
-  private resolveLocation(options: Pick<RedirectOptions, "to" | "search" | "preserveSearch">): {
+  private resolveLocation(
+    options: Pick<NavigateOptions<string>, "to" | "search" | "preserveSearch">,
+  ): {
     pathname: string;
     search: string | undefined;
   } {
-    const { search = {}, preserveSearch } = options;
-    const { path, params } = splitTo(options.to);
+    const { to, search = {}, preserveSearch } = options;
 
-    const searchParams = search instanceof URLSearchParams ? search : new URLSearchParams(search);
+    let pathname: string;
+    let searchParams: URLSearchParams;
+
+    if (to instanceof URL) {
+      // the URL's own query sits under `search`: the explicit option wins
+      ({ pathname, searchParams } = resolveUrl(to));
+      for (const [name, value] of new URLSearchParams(search)) {
+        searchParams.set(name, value);
+      }
+    } else {
+      const { path, params } = splitTo(to);
+      pathname = resolvePath(path, params);
+      // copied: `preserveSearch` below must not change the caller's object
+      searchParams = new URLSearchParams(search);
+    }
 
     if (preserveSearch) {
       for (const [name, value] of this.search) {
@@ -752,12 +781,12 @@ export class RouterStore {
     }
 
     return {
-      pathname: resolvePath(path, params),
+      pathname,
       search: searchParams.size ? `?${searchParams.toString()}` : undefined,
     };
   }
 
-  private isCurrentLocation(options: RedirectOptions): boolean {
+  private isCurrentLocation(options: NavigateOptions<string>): boolean {
     if (!this.location) return false;
 
     const target = this.resolveLocation(options);

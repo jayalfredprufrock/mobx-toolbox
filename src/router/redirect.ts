@@ -11,7 +11,7 @@ export class Redirect {
   depth?: number;
 
   // the structural shape: a `[REDIRECT]` leaf builds one too, from a target no route tree checked
-  constructor(readonly options: RedirectOptions) {}
+  constructor(readonly options: RedirectOptions | NavigateOptions<string>) {}
 }
 
 export const redirect = (options: NavigateOptions): Redirect => new Redirect(options);

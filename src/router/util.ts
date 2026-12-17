@@ -27,6 +27,27 @@ export const splitTo = (
 ): { path: string; params?: Obj<string> } => (typeof to === "string" ? { path: to } : to);
 
 /**
+ * @internal A `URL` destination as an app location: its `pathname` and query.
+ * The hash is dropped — string targets have no way to carry one either.
+ *
+ * Throws on a URL from another origin: it names a different site, which a
+ * router can't navigate to, and a `?redirect=` value is attacker-controlled.
+ * Without a `location` (SSR, a non-DOM test) there is no app origin to
+ * compare against, and nothing for an open redirect to escape from.
+ */
+export const resolveUrl = (url: URL): { pathname: string; searchParams: URLSearchParams } => {
+  const origin = globalThis.location?.origin;
+  if (origin !== undefined && url.origin !== origin) {
+    throw new Error(
+      `Unable to navigate to '${url.href}': its origin is not this app's (${origin}). ` +
+        "Check an untrusted URL's origin before navigating, and use a plain anchor for an external link.",
+    );
+  }
+  // copied: merging `search` into it must not change the caller's URL
+  return { pathname: url.pathname, searchParams: new URLSearchParams(url.searchParams) };
+};
+
+/**
  * {@link resolvePath} without the throw: `undefined` when any `:param` has
  * no value. The idiom for "link it if we can address it, otherwise render
  * it as plain text".

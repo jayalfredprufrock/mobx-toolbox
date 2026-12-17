@@ -652,6 +652,7 @@ const targets: LinkTo[] = [
   "/about",
   { path: "/org/:orgId", params: { orgId } },
   { path: "/org/:orgId/projects/:projectId", params: { orgId, projectId: "1" } },
+  new URL("/invite/8f2c?x=1", "http://app.test"),
 ];
 const t = targets[0]!;
 Link({ to: t, children: "x" });
@@ -660,6 +661,16 @@ void router.navigate({ to: t, replace: true });
 router.resolveHref({ to: t });
 router.open({ to: t });
 export const r2 = redirect({ to: t });
+
+// a concrete address, as a URL, goes wherever a \`to\` does — no cast
+const back = new URL("/org/1/projects/2?tab=x", "http://app.test");
+Link({ to: back, search: { q: "1" }, preserveSearch: true, replace: true });
+void router.navigate({ to: back, replace: true });
+router.resolveHref({ to: back });
+router.open({ to: back });
+export const r3 = redirect({ to: back });
+const narrowUrl: LinkTo<"/about"> = back;
+void narrowUrl;
 
 // narrowed to some routes, and still a LinkTo
 const narrow: LinkTo<"/about" | "/org/:orgId"> = { path: "/org/:orgId", params: { orgId } };

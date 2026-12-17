@@ -3243,3 +3243,121 @@ describe("initialize() called again (HMR)", () => {
     expect(router.activeRoute?.outlets.at(-1)?.component).toBe(PageA2);
   });
 });
+
+describe("URL destinations", () => {
+  const ORIGIN = "http://app.test";
+  const at = (path: string) => new URL(path, ORIGIN);
+
+  const routes = makeRoutes()({
+    [ERROR]: PageC,
+    index: PageA,
+    about: PageB,
+    users: { $id: PageA },
+    private: {
+      [GUARD]: () => {
+        throw redirect({ to: new URL("/about?from=private", ORIGIN) });
+      },
+      index: PageA,
+    },
+    leaky: {
+      [GUARD]: () => {
+        throw redirect({ to: new URL("/x", "https://evil.test") });
+      },
+      index: PageA,
+    },
+  });
+
+  const makeRouter = async (initialPath = "/") => {
+    vi.stubGlobal("location", { origin: ORIGIN });
+    const history = createMemoryHistory({ initialEntries: [initialPath] });
+    const router = new RouterStore({ history });
+    await router.initialize(routes);
+    return { router, history };
+  };
+
+  test("navigates to the URL's pathname and query; the hash is dropped", async () => {
+    const { router, history } = await makeRouter();
+    await router.navigate({ to: at("/users/8f2c?tab=x&q=a%20b#h") });
+    expect(history.location.pathname).toBe("/users/8f2c");
+    expect(history.location.search).toBe("?tab=x&q=a+b");
+    expect(history.location.hash).toBe("");
+    expect(router.activeRoute?.params).toEqual({ id: "8f2c" });
+  });
+
+  test("a ':' in the pathname is part of the address, not a param", async () => {
+    const { router, history } = await makeRouter();
+    await router.navigate({ to: at("/users/a:b") });
+    expect(history.location.pathname).toBe("/users/a:b");
+  });
+
+  test("`search` wins over the URL's query; `preserveSearch` merges under both", async () => {
+    const { router } = await makeRouter("/?keep=1&tab=old");
+    expect(
+      router.resolveHref({
+        to: at("/about?tab=url&x=1"),
+        search: { tab: "opt" },
+        preserveSearch: true,
+      }),
+    ).toBe("/about?tab=opt&x=1&keep=1");
+  });
+
+  test("merging does not change the caller's URL or URLSearchParams", async () => {
+    const { router } = await makeRouter("/?keep=1");
+    const url = at("/about?x=1");
+    const search = new URLSearchParams({ y: "2" });
+    router.resolveHref({ to: url, search, preserveSearch: true });
+    router.resolveHref({ to: "/about", search, preserveSearch: true });
+    expect(url.search).toBe("?x=1");
+    expect(search.toString()).toBe("y=2");
+  });
+
+  test("replace and state pass through", async () => {
+    const { router, history } = await makeRouter();
+    await router.navigate({ to: at("/about"), replace: true, state: { s: 1 } });
+    expect(history.index).toBe(0);
+    expect(history.location.state).toEqual({ s: 1 });
+  });
+
+  test("blockers receive the resolved location", async () => {
+    const { router } = await makeRouter();
+    const seen: unknown[] = [];
+    router.block(
+      () => true,
+      (navigation) => {
+        seen.push(navigation);
+        return false;
+      },
+    );
+    await expect(router.navigate({ to: at("/about?x=1#h") })).resolves.toBe(false);
+    expect(seen[0]).toMatchObject({ pathname: "/about", search: "?x=1", href: "/about?x=1" });
+  });
+
+  test("a URL no route matches lands [ERROR]", async () => {
+    const { router } = await makeRouter();
+    await router.navigate({ to: at("/nope") });
+    expect(router.activeRoute?.error?.type).toBe("NOT_FOUND");
+  });
+
+  test("a cross-origin URL throws from navigate, resolveHref and open", async () => {
+    const { router } = await makeRouter();
+    vi.stubGlobal("window", { open: vi.fn() });
+    const evil = new URL("//evil.test/x", ORIGIN);
+    expect(() => router.navigate({ to: evil })).toThrow("origin is not this app's");
+    expect(() => router.resolveHref({ to: evil })).toThrow("origin is not this app's");
+    expect(() => router.open({ to: evil })).toThrow("origin is not this app's");
+  });
+
+  test("a guard can redirect to a URL", async () => {
+    const { router, history } = await makeRouter();
+    await router.navigate({ to: "/private" });
+    expect(history.location.pathname).toBe("/about");
+    expect(history.location.search).toBe("?from=private");
+  });
+
+  test("a guard redirecting cross-origin fails as a REDIRECT error", async () => {
+    const { router, history } = await makeRouter();
+    await router.navigate({ to: "/leaky" });
+    expect(router.activeRoute?.error?.type).toBe("REDIRECT");
+    expect(history.location.pathname).toBe("/leaky");
+  });
+});

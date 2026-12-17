@@ -345,7 +345,7 @@ There is deliberately no `table.refresh()`, no `table.refreshing`, and no refres
 one of those would re-derive something the owner of the fetching already has, and the lazy is right
 here for the one caller that doesn't.
 
-Everything else (`columns`, `getRowId`, `onStateChange`) is captured at construction. Change those through the model — `setColumns`, `applyState` — rather than by re-rendering. Column filters need none of this: they are instances you hold, so you mutate them directly.
+Everything else (`columns`, `getRowId`, `initialState`, `onStateChange`) is captured at construction. Change those through the model — `setColumns`, `applyState` — rather than by re-rendering. Column filters need none of this: they are instances you hold, so you mutate them directly.
 
 ## Columns
 
@@ -1691,14 +1691,12 @@ Storage is entirely yours — the library only hands you a snapshot and takes on
 ```ts
 const table = useTable({
   data: rows,
+  initialState: JSON.parse(localStorage.getItem("users.table") ?? "{}"),
   onStateChange: (state) => localStorage.setItem("users.table", JSON.stringify(state)),
 });
-
-useMountEffect(() => {
-  const saved = localStorage.getItem("users.table");
-  if (saved) table.applyState(JSON.parse(saved));
-});
 ```
+
+`initialState` is applied at construction, so the first render is already in the saved arrangement — restoring from an effect instead paints the default view first and then flips. It is read once and does not fire `onStateChange`. It is also how you give a table a default sort or grouping: `initialState: { sorts: [{ key: "startedAt", direction: "desc" }], groupBy: "status" }`. To rearrange a live table, call `applyState`.
 
 `applyState` accepts partial snapshots and tolerates drift: keys with no matching column are held aside and applied if that column later appears (so restoring before the first `setData` works), and columns the snapshot doesn't mention keep their state, ordered after the ones it does. Debouncing and storage are yours.
 

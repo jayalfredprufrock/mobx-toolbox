@@ -1086,6 +1086,13 @@ export class TableModel<T extends RowData = any> {
       toggleAllRows: actionBound,
     });
 
+    // Before any column exists, so each one picks up its share as it materializes (see
+    // `appliedState`) — and before `activate()`, so the starting arrangement is never reported to
+    // `onStateChange` as a change.
+    if (config?.initialState) {
+      this.applyState(config.initialState);
+    }
+
     // Configured columns don't depend on data, so build them now rather than waiting for rows.
     //
     // Without this there is a window where `columns` is empty: the rows reaction fires immediately

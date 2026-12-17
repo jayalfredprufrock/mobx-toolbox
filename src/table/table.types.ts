@@ -249,6 +249,16 @@ export interface TableConfig<T> {
    */
   search?: { mode?: FilterMode };
   /**
+   * The arrangement the table starts in — a default sort or grouping, or a view restored from
+   * storage. Applied at construction, so the first render is already sorted and grouped rather than
+   * flipping a commit later, as it would from an effect.
+   *
+   * Read once. Changing it afterwards does nothing; call `applyState` to rearrange a live table. It
+   * is a starting point, not a constraint — what the user does next wins. Applying it does not fire
+   * `onStateChange`.
+   */
+  initialState?: Partial<TableState>;
+  /**
    * Fires whenever persisted table state changes (see `getState`) — including as a result of
    * `applyState`. The snapshot is JSON-serializable; debouncing/storage is the consumer's job.
    */

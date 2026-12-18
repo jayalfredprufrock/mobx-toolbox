@@ -87,6 +87,20 @@ export class TableModel<T extends RowData = any> {
   height = 0;
   width = 0;
 
+  /**
+   * Whether the scrolling box overflows each way, so has a scrollbar there. Measured by
+   * `<Table.Scroll>` from the DOM, header, gutter and all, at most a frame after the content or the
+   * box changes size; `<Table.Root>` mirrors them as `data-overflow-x` / `data-overflow-y`.
+   */
+  overflowX = false;
+  overflowY = false;
+
+  /**
+   * The mounted `<Table.StatusBar>`'s height, 0 without one. `<Table.Root>` publishes it as
+   * `--table-status-bar-height`, so CSS drawn over the scrolling area can stop above the bar.
+   */
+  statusBarHeight = 0;
+
   // active column sorts in priority order — earlier entries win, later ones break ties
   // (empty = original row order)
   sorts: ColumnSort[] = [];
@@ -967,6 +981,9 @@ export class TableModel<T extends RowData = any> {
       scrollY: observable,
       height: observable,
       width: observable,
+      overflowX: observable,
+      overflowY: observable,
+      statusBarHeight: observable,
       sorts: observableRef,
       groupBy: observable,
       selectedIds: observableShallow,
@@ -1073,6 +1090,8 @@ export class TableModel<T extends RowData = any> {
       clearScrollRequest: actionBound,
       setWidth: actionBound,
       setHeight: actionBound,
+      setOverflow: actionBound,
+      setStatusBarHeight: actionBound,
       setSort: actionBound,
       setSorts: actionBound,
       clearSort: actionBound,
@@ -1683,6 +1702,15 @@ export class TableModel<T extends RowData = any> {
 
   setHeight(height: number): void {
     this.height = height;
+  }
+
+  setOverflow(x: boolean, y: boolean): void {
+    this.overflowX = x;
+    this.overflowY = y;
+  }
+
+  setStatusBarHeight(height: number): void {
+    this.statusBarHeight = height;
   }
 
   /**

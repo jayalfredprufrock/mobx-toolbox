@@ -47,6 +47,8 @@ Chrome sits outside the scrollbars, which is the point: a bar rendered _inside_ 
 
 `<Table.Root>` must be sized by its parent — it fills 100% of it, and `<Table.Scroll>` takes what is left after the chrome. `<Table.Scroll>` measures itself, and children render only once a non-zero **width** is known. Height is deliberately not a precondition: when the root hugs its content the scrolling box's height comes _from_ what renders inside it, so requiring it first would deadlock.
 
+`<Table.Root>` takes every div prop (`id`, `aria-*`, handlers, `ref`); `className` and `style` merge with its own.
+
 To hug the rows instead of filling the parent — no dead space under a short list, and the status bar following the last row — take the height off: `style={{ height: "auto" }}`. Add a `minHeight` if the table can be empty, since an empty box hugs to just its header.
 
 ## The dataset
@@ -1784,19 +1786,20 @@ The model records the intent; `<Table.Scroll>` executes it against the scroll co
 
 The library sets only structural CSS. Hook your styles onto:
 
-| Hook                                   | Where                 | Meaning                                           |
-| -------------------------------------- | --------------------- | ------------------------------------------------- |
-| `[data-pinned="left"\|"right"]`        | header + body cells   | The cell is pinned to that side                   |
-| `[data-pinned-edge]`                   | header + body cells   | Innermost pinned cell — hang the seam shadow here |
-| `[data-pinned-corner="left"\|"right"]` | header + body cells   | Outermost pinned cell — round its outer corner    |
-| `[data-selected]` / `[data-expanded]`  | body rows             | Row is selected / expanded                        |
-| `[data-expansion]`                     | expansion row + cell  | The detail panel                                  |
-| `[data-empty]`                         | empty surface         | The empty state                                   |
-| `[data-resizing]`                      | `.column-resizer`     | A resize drag is in progress                      |
-| `.table-viewport`, `.table-scroll`     | structure             | The outer frame / the scrolling box               |
-| `.table-header`                        | structure             | The sticky header row group                       |
-| `[data-table-gutter]`                  | the end-of-rows strip | Present on `<Table.Gutter>`                       |
-| `[data-table-status-bar]`              | the bottom bar        | Present on `<Table.StatusBar>`                    |
+| Hook                                      | Where                 | Meaning                                           |
+| ----------------------------------------- | --------------------- | ------------------------------------------------- |
+| `[data-pinned="left"\|"right"]`           | header + body cells   | The cell is pinned to that side                   |
+| `[data-pinned-edge]`                      | header + body cells   | Innermost pinned cell — hang the seam shadow here |
+| `[data-pinned-corner="left"\|"right"]`    | header + body cells   | Outermost pinned cell — round its outer corner    |
+| `[data-selected]` / `[data-expanded]`     | body rows             | Row is selected / expanded                        |
+| `[data-expansion]`                        | expansion row + cell  | The detail panel                                  |
+| `[data-empty]`                            | empty surface         | The empty state                                   |
+| `[data-resizing]`                         | `.column-resizer`     | A resize drag is in progress                      |
+| `.table-viewport`, `.table-scroll`        | structure             | The outer frame / the scrolling box               |
+| `.table-header`                           | structure             | The sticky header row group                       |
+| `[data-table-gutter]`                     | the end-of-rows strip | Present on `<Table.Gutter>`                       |
+| `[data-table-status-bar]`                 | the bottom bar        | Present on `<Table.StatusBar>`                    |
+| `[data-overflow-x]` / `[data-overflow-y]` | `.table-viewport`     | The scrolling box overflows that way              |
 
 Pinned cells must be opaque because they overlap scrolling ones. Set `--table-pinned-bg` to your surface color (it defaults to the system `Canvas`), and override it inside the header to match a header background.
 
@@ -1829,21 +1832,48 @@ Nothing in the virtualization math reads this. Body offsets are relative to the 
 
 ### CSS variables
 
-Every variable the library touches is an **output**: two of them are what you configured, one is measured, and none of them is yours to declare or keep in sync.
+Every variable the library touches is an **output**: they are what you configured or what was measured, and none of them is yours to declare or keep in sync.
 
-| Variable                | Set on            | Is                                                                     |
-| ----------------------- | ----------------- | ---------------------------------------------------------------------- |
-| `--table-row-height`    | `.table-viewport` | The configured row height                                              |
-| `--table-header-height` | `.table-viewport` | The header's box — `headerHeight`, or `rowHeight` by default           |
-| `--table-scroll-width`  | `.table-scroll`   | The scrolling box's visible content width, vertical scrollbar excluded |
-| `--table-pinned-left`   | `.table-scroll`   | Total width of the left-pinned columns (`0px` when none)               |
-| `--table-pinned-right`  | `.table-scroll`   | Total width of the right-pinned columns (`0px` when none)              |
+| Variable                    | Set on            | Is                                                                     |
+| --------------------------- | ----------------- | ---------------------------------------------------------------------- |
+| `--table-row-height`        | `.table-viewport` | The configured row height                                              |
+| `--table-header-height`     | `.table-viewport` | The header's box — `headerHeight`, or `rowHeight` by default           |
+| `--table-status-bar-height` | `.table-viewport` | The mounted `<Table.StatusBar>`'s `height`, `0px` without one          |
+| `--table-scroll-width`      | `.table-scroll`   | The scrolling box's visible content width, vertical scrollbar excluded |
+| `--table-pinned-left`       | `.table-scroll`   | Total width of the left-pinned columns (`0px` when none)               |
+| `--table-pinned-right`      | `.table-scroll`   | Total width of the right-pinned columns (`0px` when none)              |
 
 The library reads `--table-scroll-width` itself for the pieces that pin horizontally — `<Table.Gutter>`, `<Table.Expansion>`, `<Table.Overlay>` and the rounded header background layer. The rest exist for you.
 
 `--table-pinned-bg` is the one variable you may want to **set**, and it is a colour rather than a measurement — see above. It has a working default, so nothing breaks if you leave it alone.
 
 `--table-header-height` is what you want for anything that has to line up with where the rows start — insetting a custom scrollbar so it doesn't run up behind the header, for instance. Set the value through `headerHeight` rather than defining the variable yourself: `<Table.Header>` renders at exactly what is published here, so a definition of your own would move the header without moving the overlay with it. It is what the config says whether or not a header is rendered — see [Header height](#header-height).
+
+### Drawing over the scrolling area from outside it
+
+Anything drawn on `.table-viewport` doesn't scroll, so it can't lag a scroll the way a sticky element inside `.table-scroll` does. Two outputs make that practical:
+
+- `data-overflow-x` / `data-overflow-y` say whether the scrolling box has a scrollbar each way, also readable as `table.overflowX` / `table.overflowY`. They're read off the DOM, so the header, a gutter and anything else you render inside count, and they update at most a frame after the content or the box changes size. Unlike `@container scroll-state()`, they work in every browser.
+- `--table-status-bar-height` says where the scrolling area ends.
+
+For example, a strip of page background between the content and a vertical scrollbar:
+
+```css
+.table-viewport[data-overflow-y]::after {
+  content: "";
+  position: absolute; /* the root is `position: relative` */
+  top: 0;
+  right: 8px; /* your scrollbar width */
+  bottom: var(--table-status-bar-height);
+  width: 8px;
+  background: Canvas;
+  pointer-events: none;
+  z-index: 4;
+}
+.table-viewport[data-overflow-x][data-overflow-y]::after {
+  bottom: calc(var(--table-status-bar-height) + 8px);
+}
+```
 
 ### Horizontal snapping and focus under pinned columns
 

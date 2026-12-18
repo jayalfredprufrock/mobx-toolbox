@@ -54,6 +54,31 @@ export const TableScroll: FC<TableScrollProps> = observer(
       table.setHeight(height);
     });
 
+    // Overflow is read off the DOM, not derived from the model: what scrolls includes the header, a
+    // gutter and anything else rendered in here, which the model can't see. Re-read a frame after
+    // any size the content or the box depends on changes, once React has committed it. Reading
+    // `width`/`height` covers the box resizing.
+    useEffect(() => {
+      let frame = 0;
+      const dispose = reaction(
+        () =>
+          `${table.virtualWidth} ${table.virtualHeight} ${table.headerHeight} ${table.width} ${table.height}`,
+        () => {
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => {
+            const el = scrollRef.current;
+            if (el)
+              table.setOverflow(el.scrollWidth > el.clientWidth, el.scrollHeight > el.clientHeight);
+          });
+        },
+        { fireImmediately: true },
+      );
+      return () => {
+        dispose();
+        cancelAnimationFrame(frame);
+      };
+    }, [table]);
+
     // Execute programmatic scroll intents (scrollToRow/scrollToEnd). The sticky header's flow
     // height exactly offsets the content's start, so blockOffset values map 1:1 onto scrollTop.
     useEffect(

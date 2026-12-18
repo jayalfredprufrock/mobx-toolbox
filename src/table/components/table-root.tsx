@@ -1,15 +1,12 @@
 import { observer } from "mobx-react-lite";
-import type { FC } from "react";
+import type { ComponentPropsWithRef, FC } from "react";
 import { TableProvider, TableSlotsProvider } from "../table.context";
 import type { TableModel } from "../table.model";
 import { NativeCheckbox, type TableCheckboxProps } from "./checkbox";
 import { NativeExpandToggle, type TableExpandToggleProps } from "./expand-toggle";
 
-export interface TableRootProps {
+export interface TableRootProps extends ComponentPropsWithRef<"div"> {
   table: TableModel;
-  children?: React.ReactNode;
-  style?: React.CSSProperties;
-  className?: string;
   /**
    * Selection control used by `<Table.SelectionCell>` / `<Table.SelectAll>` when no render-prop is
    * given. Register it once here to capture your app's checkbox everywhere. Defaults to a native
@@ -45,7 +42,7 @@ export interface TableRootProps {
  * | `height: "auto"` | hugs the rows — no dead space, and `<Table.StatusBar>` follows the last row. Pair it with a `minHeight` if the table can be empty, since an empty box hugs to just its header and `<Table.Overlay>` has nowhere to put the message |
  */
 export const TableRoot: FC<TableRootProps> = observer(
-  ({ table, children, style, className, checkbox, expandToggle }) => (
+  ({ table, children, style, className, checkbox, expandToggle, ...rest }) => (
     <TableProvider value={table}>
       <TableSlotsProvider
         value={{
@@ -54,6 +51,10 @@ export const TableRoot: FC<TableRootProps> = observer(
         }}
       >
         <div
+          {...rest}
+          // the scrolling box overflows that way (see `TableModel.overflowX`)
+          data-overflow-x={table.overflowX || undefined}
+          data-overflow-y={table.overflowY || undefined}
           className={["table-viewport", className].filter(Boolean).join(" ")}
           style={
             {
@@ -69,6 +70,9 @@ export const TableRoot: FC<TableRootProps> = observer(
               // say — can read it instead of restating it. What the config says, header rendered
               // or not; `headerHeight: 0` is how a table without one says so.
               "--table-header-height": `${table.headerHeight}px`,
+              // The mounted `<Table.StatusBar>`'s height, or 0: where the scrolling area ends, for
+              // CSS drawn over it from out here.
+              "--table-status-bar-height": `${table.statusBarHeight}px`,
               ...style,
             } as React.CSSProperties
           }

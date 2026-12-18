@@ -1,5 +1,5 @@
 import { observer } from "mobx-react-lite";
-import type { FC, HTMLAttributes, ReactNode } from "react";
+import { type FC, type HTMLAttributes, type ReactNode, useLayoutEffect } from "react";
 import { useOutsideScrollportGuard, useTableContext } from "../table.context";
 
 export interface TableStatusBarProps extends HTMLAttributes<HTMLDivElement> {
@@ -63,6 +63,12 @@ export const TableStatusBar: FC<TableStatusBarProps> = observer(
   ({ children, className, style, height, ...rest }) => {
     const table = useTableContext();
     useOutsideScrollportGuard("StatusBar");
+    const resolved = height ?? table.rowHeight;
+    // published by `<Table.Root>` as `--table-status-bar-height`
+    useLayoutEffect(() => {
+      table.setStatusBarHeight(resolved);
+      return () => table.setStatusBarHeight(0);
+    }, [table, resolved]);
     return (
       <div
         {...rest}
@@ -72,7 +78,7 @@ export const TableStatusBar: FC<TableStatusBarProps> = observer(
         style={{
           flex: "0 0 auto",
           width: "100%",
-          height: `${height ?? table.rowHeight}px`,
+          height: `${resolved}px`,
           display: "flex",
           alignItems: "center",
           ...style,

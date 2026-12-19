@@ -1,4 +1,4 @@
-import type { LazyArray, LazyPages } from "../lazy/lazy";
+import type { LazyObservableArray, LazyObservablePages } from "../lazy/lazy";
 import type { FilterCondition, SetFilterValue } from "../filter/filter.types";
 
 // Re-exported so a consumer reading `table.filterQuery` gets the type from `/table` rather than
@@ -78,7 +78,7 @@ export interface TableConfig<T> {
    * With the first two, that same information is yours to supply — see
    * {@link UseTableConfig.loading} and {@link UseTableConfig.error}.
    */
-  data?: T[] | (() => T[]) | LazyArray<T> | LazyPages<T, TableQuery>;
+  data?: T[] | (() => T[]) | LazyObservableArray<T> | LazyObservablePages<T, TableQuery>;
   /**
    * Narrow a lazy's rows before the table sees them — the rows are derived, the request isn't.
    *
@@ -320,10 +320,13 @@ export interface TableStatus {
  * it is a compile error beside a paged lazy, an array or a getter.
  */
 export type UseTableConfig<T> =
-  | (TableConfig<T> & { data: LazyArray<T> & { loadMore?: never } } & {
+  | (TableConfig<T> & { data: LazyObservableArray<T> & { loadMore?: never } } & {
       [K in keyof TableStatus]?: never;
     })
-  | (TableConfig<T> & { data?: LazyArray<T> | LazyPages<T, TableQuery>; select?: never } & {
+  | (TableConfig<T> & {
+      data?: LazyObservableArray<T> | LazyObservablePages<T, TableQuery>;
+      select?: never;
+    } & {
       [K in keyof TableStatus]?: never;
     })
   | (TableConfig<T> & { data?: T[] | (() => T[]); select?: never } & TableStatus);

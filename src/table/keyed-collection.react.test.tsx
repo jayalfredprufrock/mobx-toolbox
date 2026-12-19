@@ -201,7 +201,7 @@ describe("feeding a table from a parameterised collection", () => {
   });
 
   // Without `getRowId` the row's own object identity is the id. That is what makes a source whose
-  // contents are replaced in place — every `LazyArray` — safe: a stable array means
+  // contents are replaced in place — every `LazyObservableArray` — safe: a stable array means
   // `setRows` runs once, so index-based ids would silently re-point at whatever later occupied
   // the slot.
   test("selection follows the record, not the slot, when rows keep their identity", async () => {

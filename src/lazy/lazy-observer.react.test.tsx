@@ -453,8 +453,5 @@ describe("LazyObserverDefaults", () => {
       </LazyDefaults>,
     );
     expect(container.textContent).toBe("APP");
-    // and `Lazy` still names the lazy object's type
-    const typed: Lazy<string> = pending();
-    if (typed.loaded) typed.value.toUpperCase();
   });
 });

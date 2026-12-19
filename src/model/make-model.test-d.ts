@@ -8,7 +8,7 @@
  * passing `vp check` *is* the test.
  */
 import * as T from "typebox";
-import type { LazyFetchOptions } from "../lazy/lazy";
+import type { LazyObservableFetchOptions } from "../lazy/lazy";
 import { makeModel, type ModelVariant } from "./make-model";
 import { DiscriminatedUnion } from "../util/union-schema";
 
@@ -70,7 +70,7 @@ void survey.reload(key);
 // wants its bag omittable says so. This is the difference between the next two models.
 const Optional = makeModel(SurveySchema, {
   keys: ["id", "orgId"],
-  get: (params, options?: LazyFetchOptions) => getSurvey(params, options),
+  get: (params, options?: LazyObservableFetchOptions) => getSurvey(params, options),
 });
 
 void Optional.get(key);
@@ -78,7 +78,7 @@ void Optional.get(key, { signal: new AbortController().signal });
 
 const Required = makeModel(SurveySchema, {
   keys: ["id", "orgId"],
-  get: (params, options: LazyFetchOptions) => getSurvey(params, options),
+  get: (params, options: LazyObservableFetchOptions) => getSurvey(params, options),
 });
 
 void Required.get(key, { signal: new AbortController().signal });
@@ -104,7 +104,7 @@ void Expanded.get(key);
 
 const Settings = makeModel(T.Object({ theme: T.String() }), {
   keys: [],
-  get: (options?: LazyFetchOptions) =>
+  get: (options?: LazyObservableFetchOptions) =>
     getSurvey({ id: "s", orgId: "o" }, options).then(() => ({ theme: "dark" })),
 });
 
@@ -166,7 +166,7 @@ void Created.create({ title: "t", notifyOwner: true });
 // keyless models have no keys to match, so the rule doesn't apply to them
 const Detached = makeModel(SurveySchema, {
   keys: false,
-  get: (p: { anything: string }, o?: LazyFetchOptions) =>
+  get: (p: { anything: string }, o?: LazyObservableFetchOptions) =>
     getSurvey({ id: p.anything, orgId: "o" }, o),
 });
 void Detached;

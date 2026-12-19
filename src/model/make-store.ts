@@ -2,15 +2,15 @@ import * as T from "typebox";
 import {
   lazyArray,
   lazyPages,
-  type LazyFetch,
-  type LazyFetchOptions,
-  type LazyInvalidateOptions,
-  type LazyArray,
-  type LazyOptions,
-  type LazyPageRequest,
-  type LazyPageResult,
-  type LazyPages,
-  type LazyPagesOptions,
+  type LazyObservableFetch,
+  type LazyObservableFetchOptions,
+  type LazyObservableInvalidateOptions,
+  type LazyObservableArray,
+  type LazyObservableOptions,
+  type LazyObservablePageRequest,
+  type LazyObservablePageResult,
+  type LazyObservablePages,
+  type LazyObservablePagesOptions,
 } from "../lazy/lazy";
 import { action, makeObservable, runInAction } from "mobx";
 import { serializeKey, type ModelEventType, type ModelSchema } from "./make-model";
@@ -23,7 +23,7 @@ import { serializeKey, type ModelEventType, type ModelSchema } from "./make-mode
 export type Comparator<M> = (a: M, b: M) => number;
 
 /** Per-list options: everything a lazy observable takes, plus staleness and ordering. */
-export interface CollectionOptions<M = any> extends LazyOptions {
+export interface CollectionOptions<M = any> extends LazyObservableOptions {
   /**
    * Which mutations to this resource mark this list stale. Defaults to the store's `invalidateOn`,
    * itself `["created"]`. A deletion always removes the model from the list regardless.
@@ -55,7 +55,7 @@ export interface CollectionOptions<M = any> extends LazyOptions {
 }
 
 /**
- * Per-list options for a paged collection: every {@link LazyPagesOptions} option, plus the two
+ * Per-list options for a paged collection: every {@link LazyObservablePagesOptions} option, plus the two
  * store-level concerns that still apply.
  *
  * **`sort` is deliberately absent.** A comparator can only ever see the page in front of it, so
@@ -65,16 +65,18 @@ export interface CollectionOptions<M = any> extends LazyOptions {
  * to one page at a time.
  */
 export interface PagedCollectionOptions<M = any, Q = undefined>
-  extends LazyPagesOptions<M, Q>, Omit<CollectionOptions<M>, keyof LazyOptions | "sort"> {}
+  extends
+    LazyObservablePagesOptions<M, Q>,
+    Omit<CollectionOptions<M>, keyof LazyObservableOptions | "sort"> {}
 
 /**
  * How a paged collection is declared to `createStore`: its fetch alone, or its fetch plus that
  * list's own options — the same two shapes as {@link CollectionSpec}.
  */
 export type PagedCollectionSpec<R, M, Q = undefined> =
-  | ((request: LazyPageRequest<Q>) => Promise<LazyPageResult<R>>)
+  | ((request: LazyObservablePageRequest<Q>) => Promise<LazyObservablePageResult<R>>)
   | ({
-      fetch: (request: LazyPageRequest<Q>) => Promise<LazyPageResult<R>>;
+      fetch: (request: LazyObservablePageRequest<Q>) => Promise<LazyObservablePageResult<R>>;
     } & PagedCollectionOptions<M, Q>);
 
 export interface StoreConfig<M = any> {
@@ -115,15 +117,15 @@ export interface StoreConfig<M = any> {
  * own `invalidateOn`, or take any lazy option.
  */
 export type CollectionSpec<R, M> =
-  | LazyFetch<R[]>
-  | ({ fetch: LazyFetch<R[]> } & CollectionOptions<M>);
+  | LazyObservableFetch<R[]>
+  | ({ fetch: LazyObservableFetch<R[]> } & CollectionOptions<M>);
 
 /**
  * A family of collections, one per key — the same list fetched separately per tenant, per parent
  * record, per page. Call it to get that key's list, building it on first use.
  */
 export interface CollectionMap<K, M> {
-  (key: K): LazyArray<M>;
+  (key: K): LazyObservableArray<M>;
   /**
    * Drop one key's list, unregistering it from the store's mutation handling. For a key that is
    * gone for good — an organization the user just left — so the map doesn't hold a list nothing
@@ -178,7 +180,7 @@ export interface CreateStoreConfig<R, M> extends StoreConfig<M> {
   /**
    * Accumulating lists, declared alongside the ordinary ones and kept apart from them because they
    * are a different shape of fetch: a page rather than the whole list. Each becomes a
-   * {@link LazyPages} on the instance, under its own name.
+   * {@link LazyObservablePages} on the instance, under its own name.
    *
    * ```ts
    * createStore(SurveyModel, {
@@ -206,7 +208,7 @@ export type StoreInstance<M, MC, Cfg> = {
    * Named for what it covers: a subclass may hold lazies that aren't collections — a count, a
    * summary — and those are left alone.
    */
-  invalidateCollections(options?: LazyInvalidateOptions): void;
+  invalidateCollections(options?: LazyObservableInvalidateOptions): void;
   onModelEvent(type: ModelEventType, model: M): void;
   /**
    * Build another list on this store. Payloads become models, the list joins this
@@ -223,9 +225,11 @@ export type StoreInstance<M, MC, Cfg> = {
    * ```
    */
   collection(
-    fetch: LazyFetch<MC extends { schema: infer S extends ModelSchema } ? T.Static<S>[] : never[]>,
+    fetch: LazyObservableFetch<
+      MC extends { schema: infer S extends ModelSchema } ? T.Static<S>[] : never[]
+    >,
     options?: CollectionOptions<M>,
-  ): LazyArray<M>;
+  ): LazyObservableArray<M>;
   /**
    * Build an **accumulating** list on this store — one that grows a page at a time, for a dataset
    * too large to hand over whole. Payloads become models and the list joins this store's mutation
@@ -248,12 +252,14 @@ export type StoreInstance<M, MC, Cfg> = {
    */
   pagedCollection<Q = undefined>(
     fetch: (
-      request: LazyPageRequest<Q>,
+      request: LazyObservablePageRequest<Q>,
     ) => Promise<
-      LazyPageResult<MC extends { schema: infer S extends ModelSchema } ? T.Static<S> : never>
+      LazyObservablePageResult<
+        MC extends { schema: infer S extends ModelSchema } ? T.Static<S> : never
+      >
     >,
     options?: PagedCollectionOptions<M, Q>,
-  ): LazyPages<M, Q>;
+  ): LazyObservablePages<M, Q>;
   /**
    * Build a *family* of lists on this store, one per key, for a resource that has to be fetched
    * separately per tenant, per parent record, or per page — keys you can't enumerate in advance.
@@ -279,7 +285,7 @@ export type StoreInstance<M, MC, Cfg> = {
     keys: readonly [F, ...F[]],
     fetch: (
       params: Pick<StoreResource<MC>, F>,
-      options: LazyFetchOptions,
+      options: LazyObservableFetchOptions,
     ) => Promise<StoreResource<MC>[]>,
     options?: CollectionOptions<M>,
   ): CollectionMap<Pick<StoreResource<MC>, F>, M>;
@@ -293,23 +299,23 @@ export type StoreInstance<M, MC, Cfg> = {
    * ```
    */
   collectionMap<K extends string | number>(
-    fetch: (key: K, options: LazyFetchOptions) => Promise<StoreResource<MC>[]>,
+    fetch: (key: K, options: LazyObservableFetchOptions) => Promise<StoreResource<MC>[]>,
     options?: CollectionOptions<M>,
   ): CollectionMap<K, M>;
   /** Keyed by a value a map can't hold as it stands, so `keyOf` says how to spell it. */
   collectionMap<K>(
-    fetch: (key: K, options: LazyFetchOptions) => Promise<StoreResource<MC>[]>,
+    fetch: (key: K, options: LazyObservableFetchOptions) => Promise<StoreResource<MC>[]>,
     options: CollectionMapOptions<K, M> & { keyOf: (key: K) => string | number },
   ): CollectionMap<K, M>;
 } & (MC extends { get: (...args: infer A) => any } ? { get(...args: A): Promise<M> } : {}) &
-  (Cfg extends { collections: infer C } ? { [N in keyof C]: LazyArray<M> } : {}) &
+  (Cfg extends { collections: infer C } ? { [N in keyof C]: LazyObservableArray<M> } : {}) &
   // Each paged entry's query type is carried through from its own fetch, so a list a table drives
   // types `query` inside that fetch rather than falling back to `undefined`.
   (Cfg extends { pagedCollections: infer P }
     ? {
         [N in keyof P]: P[N] extends PagedCollectionSpec<any, any, infer Q>
-          ? LazyPages<M, Q>
-          : LazyPages<M>;
+          ? LazyObservablePages<M, Q>
+          : LazyObservablePages<M>;
       }
     : {}) &
   (MC extends { create: (...args: infer A) => any } ? { create(...args: A): Promise<M> } : {});
@@ -358,7 +364,7 @@ export function makeStore(
   class Store {
     /** Every list this store owns, with the events that mark each stale and how each is ordered. */
     private readonly _collections: {
-      lazy: LazyArray<any>;
+      lazy: LazyObservableArray<any>;
       invalidateOn: readonly ModelEventType[];
       sort: Comparator<any> | undefined;
       optimisticCreate: boolean;
@@ -400,7 +406,10 @@ export function makeStore(
      * Build another list on this store: payloads become models, and the list joins this store's
      * mutation handling. Call it in a subclass field initializer.
      */
-    collection(fetch: LazyFetch<R[]>, options?: CollectionOptions<any>): LazyArray<any> {
+    collection(
+      fetch: LazyObservableFetch<R[]>,
+      options?: CollectionOptions<any>,
+    ): LazyObservableArray<any> {
       const { invalidateOn, sort, optimisticCreate, discardOnInvalidate, ...lazyOptions } =
         options ?? {};
       // Omitted means "use the store's"; `false` means this one list keeps server order.
@@ -457,9 +466,9 @@ export function makeStore(
      * See {@link PagedCollectionOptions} for why `sort` is not among the options.
      */
     pagedCollection(
-      fetch: (request: LazyPageRequest<any>) => Promise<LazyPageResult<R>>,
+      fetch: (request: LazyObservablePageRequest<any>) => Promise<LazyObservablePageResult<R>>,
       options?: PagedCollectionOptions<any, any>,
-    ): LazyPages<any, any> {
+    ): LazyObservablePages<any, any> {
       const { invalidateOn, optimisticCreate, discardOnInvalidate, dedupeBy, ...pagesOptions } =
         options ?? {};
 
@@ -522,9 +531,9 @@ export function makeStore(
         ? (params: any) => serializeKey(fields.map((field) => params[field]))
         : (keyOf ?? ((key: any) => key as string | number));
 
-      const byKey = new Map<string | number, LazyArray<any>>();
+      const byKey = new Map<string | number, LazyObservableArray<any>>();
 
-      const map = (key: any): LazyArray<any> => {
+      const map = (key: any): LazyObservableArray<any> => {
         const id = serialize(key);
         const existing = byKey.get(id);
         if (existing) return existing;
@@ -559,7 +568,7 @@ export function makeStore(
      * dropped — a field collection lives as long as the store does, so there is nothing to
      * unregister and no public method for it.
      */
-    private unregister(lazy: LazyArray<any>): void {
+    private unregister(lazy: LazyObservableArray<any>): void {
       const at = this._collections.findIndex((entry) => entry.lazy === lazy);
       if (at !== -1) this._collections.splice(at, 1);
     }
@@ -577,7 +586,7 @@ export function makeStore(
      * Only collections: a subclass's own lazies are its business, and it can invalidate them in
      * whatever handler already knows they need it.
      */
-    invalidateCollections(options?: LazyInvalidateOptions): void {
+    invalidateCollections(options?: LazyObservableInvalidateOptions): void {
       for (const { lazy, discardOnInvalidate } of this._collections) {
         // An explicit `discard` wins; otherwise each list's own declaration stands.
         lazy.invalidate({ discard: options?.discard ?? discardOnInvalidate });
@@ -663,4 +672,4 @@ export function createStore(model: AnyModelClass, config: CreateStoreConfig<any,
   return new (makeStore(model, config as any))();
 }
 
-export type { LazyArray };
+export type { LazyObservableArray };

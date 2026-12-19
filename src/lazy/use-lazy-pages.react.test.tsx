@@ -4,7 +4,11 @@ import { createRoot } from "react-dom/client";
 import { observer } from "mobx-react-lite";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { useLazyPages } from "./use-lazy";
-import type { LazyPageRequest, LazyPageResult, LazyPages } from "./lazy";
+import type {
+  LazyObservablePageRequest,
+  LazyObservablePageResult,
+  LazyObservablePages,
+} from "./lazy";
 
 const containers: HTMLElement[] = [];
 
@@ -42,7 +46,9 @@ describe("useLazyPages", () => {
         cursor,
         limit,
         query,
-      }: LazyPageRequest<{ sort: string } | undefined>): Promise<LazyPageResult<Comment>> => {
+      }: LazyObservablePageRequest<{ sort: string } | undefined>): Promise<
+        LazyObservablePageResult<Comment>
+      > => {
         const start = cursor === undefined ? 0 : Number(cursor);
         const items = page(start, Math.min(limit, total - start)).map((c) => ({
           ...c,
@@ -180,7 +186,7 @@ describe("useLazyPages", () => {
   test("discardOnChange: false restarts the same list, keeping its rows and its query", async () => {
     const fetch = api(20);
     let setPost!: (id: string) => void;
-    let feedRef!: LazyPages<Comment, { sort: string } | undefined>;
+    let feedRef!: LazyObservablePages<Comment, { sort: string } | undefined>;
     const lazies = new Set<unknown>();
     const lengths: (number | undefined)[] = [];
 
@@ -226,7 +232,7 @@ describe("useLazyPages", () => {
   test("debounce delays a param change, never a next page or a setQuery", async () => {
     const fetch = api(20);
     let setPost!: (id: string) => void;
-    let feedRef!: LazyPages<Comment, { sort: string } | undefined>;
+    let feedRef!: LazyObservablePages<Comment, { sort: string } | undefined>;
 
     const Feed = observer(() => {
       const [postId, set] = useState("a");
@@ -256,10 +262,12 @@ describe("useLazyPages", () => {
 
   test("unmounting drops the pages and aborts the request in flight", async () => {
     const signals: AbortSignal[] = [];
-    const fetch = vi.fn(({ signal }: LazyPageRequest<any>): Promise<LazyPageResult<Comment>> => {
-      signals.push(signal);
-      return new Promise(() => {});
-    });
+    const fetch = vi.fn(
+      ({ signal }: LazyObservablePageRequest<any>): Promise<LazyObservablePageResult<Comment>> => {
+        signals.push(signal);
+        return new Promise(() => {});
+      },
+    );
 
     const Feed = observer(() => {
       const feed = useLazyPages(fetch, { pageSize: 2 });

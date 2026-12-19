@@ -3,7 +3,7 @@ import { autorun } from "mobx";
 import * as T from "typebox";
 import { makeModel } from "./make-model";
 import { createStore, makeStore } from "./make-store";
-import type { LazyPageRequest, LazyPageResult } from "../lazy/lazy";
+import type { LazyObservablePageRequest, LazyObservablePageResult } from "../lazy/lazy";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
@@ -23,12 +23,17 @@ const payloads = (from: number, count: number): SurveyPayload[] =>
 
 /** A cursor-paginated endpoint over `total` records. */
 const api = (total: number) =>
-  vi.fn(({ cursor, limit }: LazyPageRequest<any>): Promise<LazyPageResult<SurveyPayload>> => {
-    const start = cursor === undefined ? 0 : Number(cursor);
-    const items = payloads(start, Math.min(limit, total - start));
-    const next = start + items.length;
-    return Promise.resolve({ items, cursor: next < total ? String(next) : null, total });
-  });
+  vi.fn(
+    ({
+      cursor,
+      limit,
+    }: LazyObservablePageRequest<any>): Promise<LazyObservablePageResult<SurveyPayload>> => {
+      const start = cursor === undefined ? 0 : Number(cursor);
+      const items = payloads(start, Math.min(limit, total - start));
+      const next = start + items.length;
+      return Promise.resolve({ items, cursor: next < total ? String(next) : null, total });
+    },
+  );
 
 const makeSurveyModel = () =>
   makeModel(SurveySchema, {
@@ -62,7 +67,7 @@ describe("pagedCollection", () => {
   test("the envelope survives the trip so `total` and `cursor` still decide hasMore", async () => {
     const Survey = makeSurveyModel();
     // an endpoint that reports a cursor of null on the last page and nothing else
-    const fetch = vi.fn(({ cursor }: LazyPageRequest<any>) =>
+    const fetch = vi.fn(({ cursor }: LazyObservablePageRequest<any>) =>
       Promise.resolve({
         items: payloads(cursor === undefined ? 0 : Number(cursor), 10),
         cursor: cursor === undefined ? "10" : null,
@@ -83,7 +88,7 @@ describe("pagedCollection", () => {
   test("a bare array of payloads is a page too", async () => {
     const Survey = makeSurveyModel();
     const fetch = vi
-      .fn<(r: LazyPageRequest<any>) => Promise<LazyPageResult<SurveyPayload>>>()
+      .fn<(r: LazyObservablePageRequest<any>) => Promise<LazyObservablePageResult<SurveyPayload>>>()
       .mockResolvedValueOnce(payloads(0, 10))
       .mockResolvedValueOnce(payloads(10, 3));
     class Surveys extends makeStore(Survey) {
@@ -101,7 +106,7 @@ describe("pagedCollection", () => {
   test("deduplicates on identityOf by default — the same record twice is the same object", async () => {
     const Survey = makeSurveyModel();
     const fetch = vi
-      .fn<(r: LazyPageRequest<any>) => Promise<LazyPageResult<SurveyPayload>>>()
+      .fn<(r: LazyObservablePageRequest<any>) => Promise<LazyObservablePageResult<SurveyPayload>>>()
       // page two repeats the record page one ended on, as a cursor over a non-unique sort key does
       .mockResolvedValueOnce({ items: payloads(0, 3), cursor: "2" })
       .mockResolvedValueOnce({ items: payloads(2, 3), cursor: null });
@@ -123,7 +128,7 @@ describe("pagedCollection", () => {
   test("dedupeBy can be overridden, and a model with no identity gets none", async () => {
     const Detached = makeModel(SurveySchema);
     const fetch = vi
-      .fn<(r: LazyPageRequest<any>) => Promise<LazyPageResult<SurveyPayload>>>()
+      .fn<(r: LazyObservablePageRequest<any>) => Promise<LazyObservablePageResult<SurveyPayload>>>()
       .mockResolvedValue({ items: payloads(0, 2), cursor: null });
     class Store extends makeStore(Detached) {
       feed = this.pagedCollection(fetch, { pageSize: 2 });
@@ -138,7 +143,9 @@ describe("pagedCollection", () => {
     class ByTitle extends makeStore(Survey) {
       feed = this.pagedCollection(
         vi
-          .fn<(r: LazyPageRequest<any>) => Promise<LazyPageResult<SurveyPayload>>>()
+          .fn<
+            (r: LazyObservablePageRequest<any>) => Promise<LazyObservablePageResult<SurveyPayload>>
+          >()
           .mockResolvedValueOnce({ items: payloads(0, 2), cursor: "2" })
           .mockResolvedValueOnce({
             items: [{ id: 9, title: "s0", status: "draft" }],
@@ -230,7 +237,7 @@ describe("pagedCollection", () => {
   test("a store-level sort is not applied one page at a time", async () => {
     const Survey = makeSurveyModel();
     // descending from the server
-    const fetch = vi.fn(({ cursor }: LazyPageRequest<any>) => {
+    const fetch = vi.fn(({ cursor }: LazyObservablePageRequest<any>) => {
       const start = cursor === undefined ? 0 : Number(cursor);
       const items = payloads(start, 3).reverse();
       return Promise.resolve({ items, cursor: start < 3 ? String(start + 3) : null });
@@ -282,7 +289,7 @@ describe("pagedCollection", () => {
   test("the query reaches the fetch, and setQuery restarts the list", async () => {
     const Survey = makeSurveyModel();
     const seen: unknown[] = [];
-    const fetch = vi.fn(({ cursor, query }: LazyPageRequest<{ status: string }>) => {
+    const fetch = vi.fn(({ cursor, query }: LazyObservablePageRequest<{ status: string }>) => {
       seen.push(query);
       const start = cursor === undefined ? 0 : Number(cursor);
       return Promise.resolve({

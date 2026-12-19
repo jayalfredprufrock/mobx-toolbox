@@ -1,13 +1,19 @@
 /**
  * Type-level tests for the `loaded` discriminant.
  *
- * The whole reason `Lazy` is spelled as a union of two full members rather than one API
+ * The whole reason `LazyObservable` is spelled as a union of two full members rather than one API
  * intersected with a union is that narrowing has to work through it. If it stops working, `value`
  * silently goes back to needing a `!== undefined` guard at every call site — and nothing at runtime
  * would notice. These are compile-time assertions: the file passing `vp check` *is* the test.
  */
 import type { IObservableArray } from "mobx";
-import { lazy, lazyArray, type LazyFetch, type Lazy, type LazyArray } from "./lazy";
+import {
+  lazy,
+  lazyArray,
+  type LazyObservableFetch,
+  type LazyObservable,
+  type LazyObservableArray,
+} from "./lazy";
 import { useLazy, useLazyArray, useLazyPages } from "./use-lazy";
 
 /**
@@ -135,7 +141,7 @@ assignableTo<number | undefined>(widened.value);
 assignableTo<number>(widened.value);
 
 // A `T` pinned by the fetch widens the same way, for the same reason.
-declare const fetchNumber: LazyFetch<number>;
+declare const fetchNumber: LazyObservableFetch<number>;
 const widenedFromFetch = lazy(fetchNumber, { initialValue: maybeNumber });
 assignableTo<number | undefined>(widenedFromFetch.value);
 
@@ -149,7 +155,7 @@ lazy<number>(() => Promise.resolve(1), { initialValue: maybeNumber });
 // does not narrow.
 declare const maybeRows: number[] | undefined;
 const looseList = lazyArray(() => Promise.resolve([1]), { initialValue: maybeRows });
-assignableTo<LazyArray<number>>(looseList);
+assignableTo<LazyObservableArray<number>>(looseList);
 // @ts-expect-error ...which means it still needs the guard
 assignableTo<IObservableArray<number>>(looseList.value);
 
@@ -268,8 +274,8 @@ useLazy((options) => Promise.resolve(options.signal.aborted), { keepOnUnobserved
 // --- narrowed lazies remain usable everywhere an unnarrowed one is --------
 
 // the narrowed type is one arm of the union, so nothing typed against the union breaks
-assignableTo<Lazy<number>>(seededScalar);
-assignableTo<LazyArray<number>>(seededList);
+assignableTo<LazyObservable<number>>(seededScalar);
+assignableTo<LazyObservableArray<number>>(seededList);
 // and the full API is still there
 void seededScalar.reload();
 seededScalar.invalidate({ discard: true });

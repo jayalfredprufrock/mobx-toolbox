@@ -7,7 +7,7 @@ import * as T from "typebox";
 import { makeModel } from "./make-model";
 import { createStore } from "./make-store";
 import { usePagedCollection } from "./use-collection";
-import type { LazyPageRequest, LazyPageResult } from "../lazy/lazy";
+import type { LazyObservablePageRequest, LazyObservablePageResult } from "../lazy/lazy";
 
 const containers: HTMLElement[] = [];
 afterEach(() => {
@@ -45,7 +45,9 @@ const api = (total: number) =>
       postId,
       cursor,
       limit,
-    }: { postId: string } & LazyPageRequest<any>): Promise<LazyPageResult<CommentPayload>> => {
+    }: { postId: string } & LazyObservablePageRequest<any>): Promise<
+      LazyObservablePageResult<CommentPayload>
+    > => {
       const start = cursor === undefined ? 0 : Number(cursor);
       const items = Array.from({ length: Math.min(limit, total - start) }, (_, i) => ({
         id: start + i,
@@ -217,9 +219,9 @@ describe("usePagedCollection", () => {
 
   test("unmounting drops the pages and aborts what is in flight", async () => {
     const signals: AbortSignal[] = [];
-    const fetch = vi.fn(({ signal }: LazyPageRequest<any>) => {
+    const fetch = vi.fn(({ signal }: LazyObservablePageRequest<any>) => {
       signals.push(signal);
-      return new Promise<LazyPageResult<CommentPayload>>(() => {});
+      return new Promise<LazyObservablePageResult<CommentPayload>>(() => {});
     });
 
     const Feed = observer(() => {

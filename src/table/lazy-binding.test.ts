@@ -662,7 +662,7 @@ describe('constructing under enforceActions: "always"', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * A paged list is a `LazyArray` as far as the binding is concerned, so it needs nothing from the
+ * A paged list is a `LazyObservableArray` as far as the binding is concerned, so it needs nothing from the
  * table to render: the rows reaction tracks `value` by identity, the source owns one array for its
  * lifetime, and an appended page reaches the computeds through mobx rather than through `setData`.
  *

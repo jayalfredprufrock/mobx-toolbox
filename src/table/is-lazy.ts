@@ -1,4 +1,4 @@
-import type { LazyArray, LazyPages } from "../lazy/lazy";
+import type { LazyObservableArray, LazyObservablePages } from "../lazy/lazy";
 import type { RowData, TableQuery } from "./table.types";
 
 /**
@@ -12,7 +12,7 @@ import type { RowData, TableQuery } from "./table.types";
  * Not exported from the package: the shapes `data` accepts are documented, so a caller always knows
  * which one they passed, and `table.lazy` answers the question for anyone holding only a model.
  */
-export const isLazy = (data: unknown): data is LazyArray<RowData> =>
+export const isLazy = (data: unknown): data is LazyObservableArray<RowData> =>
   typeof data === "object" &&
   data !== null &&
   !Array.isArray(data) &&
@@ -29,5 +29,5 @@ export const isLazy = (data: unknown): data is LazyArray<RowData> =>
  *
  * Not exported from the package; `table.pages` answers the question for a caller holding a model.
  */
-export const isPaged = (data: unknown): data is LazyPages<RowData, TableQuery> =>
+export const isPaged = (data: unknown): data is LazyObservablePages<RowData, TableQuery> =>
   isLazy(data) && "loadMore" in data && "setQuery" in data;

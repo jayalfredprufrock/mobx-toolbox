@@ -113,8 +113,8 @@ untouched, whether a hand-written call has to supply one is decided by your own 
 
 ```ts
 get: api.getSurvey,                                     // (params, init?: RequestInit) → Survey.get({ id })
-get: ({ id }, o?: LazyFetchOptions) => api.get(id, o),  // optional, so → Survey.get({ id })
-get: ({ id }, o: LazyFetchOptions) => api.get(id, o),   // required, so → Survey.get({ id }, o)
+get: ({ id }, o?: LazyObservableFetchOptions) => api.get(id, o),  // optional, so → Survey.get({ id })
+get: ({ id }, o: LazyObservableFetchOptions) => api.get(id, o),   // required, so → Survey.get({ id }, o)
 ```
 
 A generated client usually declares its options optional, which is why attaching one directly reads
@@ -902,7 +902,7 @@ collections: {
 }
 ```
 
-Each is a `LazyArray<M>` that loads when first observed in a reactive context. For
+Each is a `LazyObservableArray<M>` that loads when first observed in a reactive context. For
 imperative access, `await store.drafts.getOrLoad()`.
 
 The verbose form adds that collection's own options — every lazy option, plus `invalidateOn` and
@@ -918,7 +918,7 @@ createStore(SurveyModel, {
 
 ### A collection holds nothing until it loads
 
-`collection()` returns a `LazyArray`, so `value` is `undefined` until the first load
+`collection()` returns a `LazyObservableArray`, so `value` is `undefined` until the first load
 rather than `[]`, and `loaded` narrows it:
 
 ```tsx
@@ -1356,7 +1356,7 @@ one place that isn't true, which is why `params` is a hook-only option.
 
 | Name                                    | Description                                                             |
 | --------------------------------------- | ----------------------------------------------------------------------- |
-| _your collection names_                 | `LazyArray<M>` — one per entry in `collections`, or per field           |
+| _your collection names_                 | `LazyObservableArray<M>` — one per entry in `collections`, or per field |
 | `collection(fetch, options?)`           | Build another list on this store                                        |
 | `pagedCollection(fetch, options?)`      | Build an accumulating list, fetched a page at a time                    |
 | `collectionMap(keys?, fetch, options?)` | Build a family of lists, one per key                                    |
@@ -1452,12 +1452,12 @@ import type {
   CollectionMap, // what collectionMap returns: call it with a key, plus forget/clear
   CollectionMapOptions, // CollectionOptions plus keyOf, for a free-form collectionMap key
   UseCollectionOptions, // CollectionOptions plus the params useCollection feeds the fetch
-  UseModelOptions, // LazyOptions plus discardOnChange, for a keyed model
+  UseModelOptions, // LazyObservableOptions plus discardOnChange, for a keyed model
   Comparator, // (a: M, b: M) => number, what `sort` takes
   AnyModelClass, // a model class accepted as makeStore's first argument
   StoreConstructor, // the class returned by makeStore
-  LazyArray, // the type of each collection
-  LazyPages, // the type of each paged collection
+  LazyObservableArray, // the type of each collection
+  LazyObservablePages, // the type of each paged collection
   AnnotationMapEntry, // re-export from mobx: what one entry of `annotations` may be
   FieldAnnotations, // the shape of the `annotations` config option, keyed by schema field
 } from "@jayalfredprufrock/mobx-toolbox/model";
@@ -1497,7 +1497,7 @@ import type {
 
 **`updateData` is local-only by design, and its three omissions are load-bearing.** No `updated` event (a store would refetch and discard the edit), no load-stamp refresh (`cache` would treat an edited record as freshly loaded), and no patching identity keys (the identity map is keyed on them and `updateData` does not re-register). It is sugar for a hand-written `runInAction`, not a quieter `update()`.
 
-**A paged collection registers exactly like any other, and that is what makes the event handling free.** `LazyPages` _is_ a `LazyArray`, so `remove`, `invalidateCollections` and `onModelEvent` reach it through the same `_collections` entry with no branching. The only field that differs is `sort`, which is forced to `undefined`: a comparator can only see one page, so a store-level sort must not reach it — which also means `optimisticCreate` prepends rather than placing.
+**A paged collection registers exactly like any other, and that is what makes the event handling free.** `LazyObservablePages` _is_ a `LazyObservableArray`, so `remove`, `invalidateCollections` and `onModelEvent` reach it through the same `_collections` entry with no branching. The only field that differs is `sort`, which is forced to `undefined`: a comparator can only see one page, so a store-level sort must not reach it — which also means `optimisticCreate` prepends rather than placing.
 
 **`pagedCollection` spreads the envelope rather than rebuilding it.** `lazyPages` treats the _presence_ of a `cursor` key as authoritative for `hasMore`, so `{ ...page, items: mapped }` is load-bearing: rebuilding the object from named fields would drop a `cursor: null` and turn the last page into "a short page", which is a different rule.
 

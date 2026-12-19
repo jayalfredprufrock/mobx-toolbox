@@ -71,12 +71,12 @@ useTable({ data: () => store.filteredRows });
 useTable({ data: store.activeUsers });
 ```
 
-| Shape          | Re-applied when                    | Gets it wrong by                                                                                                                                                                   |
-| -------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `T[]`          | it's a different array than before | rebuilding the array inline each render — every parent render reads as a new dataset (harmless as long as the row objects are the same ones, since state is intersected by row id) |
-| `() => T[]`    | the observables it _read_ change   | reading something MobX isn't tracking — props, React state, a plain field — in which case it is never re-run and the table silently keeps the first dataset                        |
-| `LazyArray<T>` | its `value` changes                | nothing much — the table tracks the contents itself                                                                                                                                |
-| `LazyPages<T>` | it appends a page                  | nothing much — and `mode: "server"` is inferred, so the table stops sorting and filtering rows it only partly holds                                                                |
+| Shape                    | Re-applied when                    | Gets it wrong by                                                                                                                                                                   |
+| ------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `T[]`                    | it's a different array than before | rebuilding the array inline each render — every parent render reads as a new dataset (harmless as long as the row objects are the same ones, since state is intersected by row id) |
+| `() => T[]`              | the observables it _read_ change   | reading something MobX isn't tracking — props, React state, a plain field — in which case it is never re-run and the table silently keeps the first dataset                        |
+| `LazyObservableArray<T>` | its `value` changes                | nothing much — the table tracks the contents itself                                                                                                                                |
+| `LazyObservablePages<T>` | it appends a page                  | nothing much — and `mode: "server"` is inferred, so the table stops sorting and filtering rows it only partly holds                                                                |
 
 Two more things worth knowing about the getter form: it is captured once, so close over observables rather than render-scoped values, which would go stale; and it must be the _source_ of the rows, not a transform of a prop.
 
@@ -171,7 +171,7 @@ The table tracks the array's contents itself, so there is no `.slice()` to remem
 the only form that can tell **a first load from an empty result**, which is what drives
 [loading, empty and error states](#loading-empty-and-error-states).
 
-The dependency is **type-only**: `table` imports `LazyArray` as a type and never touches
+The dependency is **type-only**: `table` imports `LazyObservableArray` as a type and never touches
 `lazy` at runtime, so handing the table arrays costs you none of that module.
 
 Reading `value` is what marks the lazy observed and starts the fetch — which works even before there
@@ -329,7 +329,7 @@ const RefreshButton = observer(({ table }: { table: TableModel }) => {
 });
 ```
 
-It is the real `LazyArray`, not a structural stand-in, so the whole API is there —
+It is the real `LazyObservableArray`, not a structural stand-in, so the whole API is there —
 `reload()`, `refreshing`, `invalidate()`, `fetchedAt`.
 
 `fetching` covers requests the lazy started _by itself_ — revalidating on reobservation, a
@@ -738,7 +738,7 @@ in that position.
 
 > The default used to be the row's **index**. That was only safe while the dataset was re-applied
 > wholesale — a source that replaces its contents in place, which is what every
-> `LazyArray` does, would leave a selected index pointing at whatever row later occupied
+> `LazyObservableArray` does, would leave a selected index pointing at whatever row later occupied
 > the slot. Object identity has no such failure mode.
 
 #### The same id keys React

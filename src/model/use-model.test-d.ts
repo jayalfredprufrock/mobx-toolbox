@@ -9,7 +9,7 @@ import * as T from "typebox";
 import { makeModel } from "./make-model";
 import { useModel } from "./use-model";
 import { useLazy } from "../lazy/use-lazy";
-import type { LazyFetchOptions } from "../lazy/lazy";
+import type { LazyObservableFetchOptions } from "../lazy/lazy";
 
 const StudySchema = T.Object({ id: T.Number(), orgId: T.String(), title: T.String() });
 
@@ -156,7 +156,7 @@ const Bare = makeModel(StudySchema, {
 useModel(Bare, { id, orgId });
 
 // a client's own options type, required or optional. The question is whether a bag can *satisfy*
-// the parameter, not whether it is spelled `LazyFetchOptions` — so the partial shapes a client
+// the parameter, not whether it is spelled `LazyObservableFetchOptions` — so the partial shapes a client
 // declares for itself are all fine. Requiredness is the fetcher's business and only constrains
 // calls written by hand; the hook always has a bag to pass.
 declare const attached: (
@@ -165,7 +165,7 @@ declare const attached: (
 ) => Promise<{ id: number; orgId: string; title: string }>;
 declare const partialBag: (
   params: { id: number; orgId: string },
-  options?: Partial<LazyFetchOptions>,
+  options?: Partial<LazyObservableFetchOptions>,
 ) => Promise<{ id: number; orgId: string; title: string }>;
 const Attached = makeModel(StudySchema, { keys: ["id", "orgId"], get: attached });
 const PartialBag = makeModel(StudySchema, { keys: ["id", "orgId"], get: partialBag });
@@ -176,7 +176,7 @@ useModel(PartialBag, { id, orgId });
 // an argument *past* the bag is fine when the hook's omitting it is legal
 declare const trailingOptional: (
   params: { id: number; orgId: string },
-  options: LazyFetchOptions,
+  options: LazyObservableFetchOptions,
   retries?: number,
 ) => Promise<{ id: number; orgId: string; title: string }>;
 const TrailingOptional = makeModel(StudySchema, { keys: ["id", "orgId"], get: trailingOptional });
@@ -184,7 +184,7 @@ useModel(TrailingOptional, { id, orgId });
 
 declare const trailingRequired: (
   params: { id: number; orgId: string },
-  options: LazyFetchOptions,
+  options: LazyObservableFetchOptions,
   retries: number,
 ) => Promise<{ id: number; orgId: string; title: string }>;
 const TrailingRequired = makeModel(StudySchema, { keys: ["id", "orgId"], get: trailingRequired });

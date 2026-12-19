@@ -10,7 +10,7 @@ import {
 } from "mobx";
 
 /** Options for `invalidate()`. */
-export interface LazyInvalidateOptions {
+export interface LazyObservableInvalidateOptions {
   /**
    * Drop the current value instead of keeping it readable until the refetch lands.
    * Default `false`: a refresh keeps showing what it already has.
@@ -35,7 +35,7 @@ export interface LazyInvalidateOptions {
 const THRASH_LIMIT = 20;
 const THRASH_WINDOW_MS = 1000;
 
-export interface LazyApi<T> {
+export interface LazyObservableApi<T> {
   /**
    * How the last request ended, or `undefined` if it succeeded (or none has run). Cleared when a
    * new request starts and on every success.
@@ -50,11 +50,11 @@ export interface LazyApi<T> {
    * its previous value.
    *
    * Orthogonal to `loaded`, deliberately: the two together describe every state without overlapping.
-   * A first load is `!loaded && fetching`; a refresh is {@link LazyApi.refreshing}.
+   * A first load is `!loaded && fetching`; a refresh is {@link LazyObservableApi.refreshing}.
    *
    * ⚠️ **Reading this does not observe the lazy.** It is not one of the observation sources, so a
    * render that decides what to show from `fetching` alone subscribes to nothing — see
-   * {@link LazyApi.refreshing}, which is the safe way to ask the same question.
+   * {@link LazyObservableApi.refreshing}, which is the safe way to ask the same question.
    */
   fetching: boolean;
   /**
@@ -114,7 +114,7 @@ export interface LazyApi<T> {
    * becomes `true`), so a list doesn't blank out between a mutation and its refresh. Pass
    * `{ discard: true }` to drop it first and show a fresh load instead.
    */
-  invalidate(options?: LazyInvalidateOptions): void;
+  invalidate(options?: LazyObservableInvalidateOptions): void;
 }
 
 /**
@@ -127,22 +127,22 @@ export interface LazyApi<T> {
  * ```
  *
  * Written as a union of two complete members rather than `Api & (A | B)`. Both narrow — TypeScript
- * distributes the intersection — but `LazyArray` cannot be: it has to `Omit` `set` from
+ * distributes the intersection — but `LazyObservableArray` cannot be: it has to `Omit` `set` from
  * the API and replace it, and `Omit` over a union collapses it into one object, taking the
  * discriminant with it. The two types are spelled the same way so they stay comparable.
  */
-export type Lazy<T = any> =
-  | (LazyApi<T> & { loaded: true; value: T })
-  | (LazyApi<T> & { loaded: false; value: undefined });
+export type LazyObservable<T = any> =
+  | (LazyObservableApi<T> & { loaded: true; value: T })
+  | (LazyObservableApi<T> & { loaded: false; value: undefined });
 
 /**
- * The `loaded: true` arm of {@link Lazy} — a lazy that is known to hold a value, so
+ * The `loaded: true` arm of {@link LazyObservable} — a lazy that is known to hold a value, so
  * `value` reads as `T` with no check. What a seeded `lazy` hands back, and what a
  * `loaded` check narrows an ordinary one to.
  */
-export type LoadedLazy<T = any> = Extract<Lazy<T>, { loaded: true }>;
+export type LoadedLazyObservable<T = any> = Extract<LazyObservable<T>, { loaded: true }>;
 
-export interface LazyOptions {
+export interface LazyObservableOptions {
   /**
    * Whether the value's contents are made observable recursively, as in mobx's own `deep` option.
    * Defaults to `true`. Pass `false` for values that manage their own observability — model
@@ -190,7 +190,7 @@ export interface LazyOptions {
   debugName?: string;
 }
 
-export interface LazyOptionsWithInitialValue<T> extends LazyOptions {
+export interface LazyObservableOptionsWithInitialValue<T> extends LazyObservableOptions {
   /**
    * A value to start with, before anything is fetched. The lazy reports `loaded` immediately and
    * still counts as stale, so the first observation revalidates it — which is what makes this the
@@ -199,7 +199,7 @@ export interface LazyOptionsWithInitialValue<T> extends LazyOptions {
    * Without it a lazy holds nothing (`loaded: false`, `value: undefined`) until a load lands. That
    * distinction is the point: an empty array means "there are none", not "not known yet".
    *
-   * Passing this narrows the result to {@link LoadedLazy}, so `value` reads as `T`
+   * Passing this narrows the result to {@link LoadedLazyObservable}, so `value` reads as `T`
    * without a `loaded` check — the seed is restored by a discard, so a seeded lazy can never go
    * back to holding nothing.
    *
@@ -275,7 +275,7 @@ interface Deferred<T> {
  * breaking every fetcher — and so a client whose own first parameter is an options bag can be
  * attached directly.
  */
-export interface LazyFetchOptions {
+export interface LazyObservableFetchOptions {
   /**
    * Aborts as soon as the request is superseded — by `reload`, `set`, `invalidate`, going
    * unobserved, or a dependency change.
@@ -284,14 +284,20 @@ export interface LazyFetchOptions {
 }
 
 /** Taking the argument is optional; zero-argument fetchers remain valid. */
-export type LazyFetch<T> = (options: LazyFetchOptions) => Promise<T>;
+export type LazyObservableFetch<T> = (options: LazyObservableFetchOptions) => Promise<T>;
 
-export function lazy<T>(
-  fetch: LazyFetch<T>,
-  options: LazyOptionsWithInitialValue<T> & { initialValue: T },
-): LoadedLazy<T>;
-export function lazy<T>(fetch: LazyFetch<T>, options?: LazyOptions): Lazy<T>;
-export function lazy<T>(fetch: LazyFetch<T>, options?: LazyOptionsWithInitialValue<T>): Lazy<T> {
+export function lazyObservable<T>(
+  fetch: LazyObservableFetch<T>,
+  options: LazyObservableOptionsWithInitialValue<T> & { initialValue: T },
+): LoadedLazyObservable<T>;
+export function lazyObservable<T>(
+  fetch: LazyObservableFetch<T>,
+  options?: LazyObservableOptions,
+): LazyObservable<T>;
+export function lazyObservable<T>(
+  fetch: LazyObservableFetch<T>,
+  options?: LazyObservableOptionsWithInitialValue<T>,
+): LazyObservable<T> {
   // Presence, not value: `undefined` is a legitimate seed when `T` admits it, and the overloads
   // above are what stop an ambiguous `T | undefined` from reaching here in the first place.
   return createLazy(fetch, options, !!options && "initialValue" in options);
@@ -304,8 +310,8 @@ export function lazy<T>(fetch: LazyFetch<T>, options?: LazyOptionsWithInitialVal
  * written once here.
  */
 function createLazy<T>(
-  fetch: LazyFetch<T>,
-  options: LazyOptionsWithInitialValue<T> | undefined,
+  fetch: LazyObservableFetch<T>,
+  options: LazyObservableOptionsWithInitialValue<T> | undefined,
   /**
    * Whether `options` carried a seed. Passed in rather than derived here, because the two callers
    * decide it differently and only they can: a scalar seed of `undefined` is a real value, while
@@ -320,7 +326,7 @@ function createLazy<T>(
    * the rules below stay written once for all three factories.
    */
   pager?: Pager,
-): Lazy<T> {
+): LazyObservable<T> {
   /**
    * Where the value lives. `lazyArray` passes an observable array it owns, which is
    * already an observable container, so it is used directly rather than wrapped in a box. Wrapping
@@ -891,19 +897,19 @@ function createLazy<T>(
       // Same as in `settle`: hand back what is held, which for a list is the owned array.
       deferred?.resolve(readValue() as T);
     },
-    invalidate(invalidateOptions?: LazyInvalidateOptions) {
+    invalidate(invalidateOptions?: LazyObservableInvalidateOptions) {
       drop(invalidateOptions?.discard ?? false);
     },
     // `loaded` and `value` are getters over the same pair of boxes, so they always agree — but the
     // compiler can only see two independent properties, not the union's guarantee.
-  } as Lazy<T>;
+  } as LazyObservable<T>;
 }
 
 /**
  * The API of a list lazy: everything a scalar one has, except that `set` takes a plain array —
  * callers hand over data, not an observable container.
  */
-export type LazyArrayApi<T> = Omit<LazyApi<IObservableArray<T>>, "set"> & {
+export type LazyObservableArrayApi<T> = Omit<LazyObservableApi<IObservableArray<T>>, "set"> & {
   set(value: T[]): void;
 };
 
@@ -917,21 +923,21 @@ export type LazyArrayApi<T> = Omit<LazyApi<IObservableArray<T>>, "set"> & {
  * yet" and "zero rows" are different answers and only one of them is a fact. `loaded` narrows it,
  * exactly as it does for a scalar lazy.
  */
-export type LazyArray<T = any> =
-  | (LazyArrayApi<T> & { loaded: true; value: IObservableArray<T> })
-  | (LazyArrayApi<T> & { loaded: false; value: undefined });
+export type LazyObservableArray<T = any> =
+  | (LazyObservableArrayApi<T> & { loaded: true; value: IObservableArray<T> })
+  | (LazyObservableArrayApi<T> & { loaded: false; value: undefined });
 
 /**
- * The `loaded: true` arm of {@link LazyArray} — the list counterpart of
- * {@link LoadedLazy}. What a seeded `lazyArray` hands back, including one
+ * The `loaded: true` arm of {@link LazyObservableArray} — the list counterpart of
+ * {@link LoadedLazyObservable}. What a seeded `lazyArray` hands back, including one
  * seeded with `[]`: "there are none" is a fact, and a fact is loaded.
  */
-export type LoadedLazyArray<T = any> = Extract<LazyArray<T>, { loaded: true }>;
+export type LoadedLazyObservableArray<T = any> = Extract<LazyObservableArray<T>, { loaded: true }>;
 
-export interface LazyArrayOptions<T> extends LazyOptions {
+export interface LazyObservableArrayOptions<T> extends LazyObservableOptions {
   /**
-   * Rows to start with — see {@link LazyOptionsWithInitialValue.initialValue}, of which
-   * this is the list form. Passing it narrows the result to {@link LoadedLazyArray}.
+   * Rows to start with — see {@link LazyObservableOptionsWithInitialValue.initialValue}, of which
+   * this is the list form. Passing it narrows the result to {@link LoadedLazyObservableArray}.
    *
    * Unlike the scalar case there is nothing ambiguous to guard against, because `undefined` is
    * never a list: `{ initialValue: maybeRows }` is accepted and simply does not narrow, since a
@@ -940,12 +946,18 @@ export interface LazyArrayOptions<T> extends LazyOptions {
   initialValue?: T[];
 }
 
-export function lazyArray<T>(
-  fetch: LazyFetch<T[]>,
-  options: LazyArrayOptions<T> & { initialValue: T[] },
-): LoadedLazyArray<T>;
-export function lazyArray<T>(fetch: LazyFetch<T[]>, options?: LazyArrayOptions<T>): LazyArray<T>;
-export function lazyArray<T>(fetch: LazyFetch<T[]>, options?: LazyArrayOptions<T>): LazyArray<T> {
+export function lazyObservableArray<T>(
+  fetch: LazyObservableFetch<T[]>,
+  options: LazyObservableArrayOptions<T> & { initialValue: T[] },
+): LoadedLazyObservableArray<T>;
+export function lazyObservableArray<T>(
+  fetch: LazyObservableFetch<T[]>,
+  options?: LazyObservableArrayOptions<T>,
+): LazyObservableArray<T>;
+export function lazyObservableArray<T>(
+  fetch: LazyObservableFetch<T[]>,
+  options?: LazyObservableArrayOptions<T>,
+): LazyObservableArray<T> {
   // Created here and owned for the lifetime of the lazy, so `value` is the same array every time
   // there is one and loads replace its contents. `deep` applies to the array's *items*.
   //
@@ -963,7 +975,7 @@ export function lazyArray<T>(fetch: LazyFetch<T[]>, options?: LazyArrayOptions<T
     // list, so an explicit `initialValue: undefined` means the same as omitting it.
     options?.initialValue !== undefined,
     items as unknown as IObservableArray<unknown>,
-  ) as unknown as LazyArray<T>;
+  ) as unknown as LazyObservableArray<T>;
 }
 
 /** Rows per request when `pageSize` is not given. What most list endpoints default to anyway. */
@@ -975,7 +987,7 @@ const DEFAULT_PAGE_SIZE = 50;
  * Both `cursor` and `offset` are supplied on every request, so the same shape serves a
  * cursor-paginated endpoint and an offset-paginated one and you use whichever your API speaks.
  */
-export interface LazyPageRequest<Q = undefined> extends LazyFetchOptions {
+export interface LazyObservablePageRequest<Q = undefined> extends LazyObservableFetchOptions {
   /** The cursor the previous page reported, or `undefined` for the first page of a run. */
   cursor: string | undefined;
   /** How many rows are already held — the offset an offset-paginated endpoint wants. `0` on a first page. */
@@ -993,10 +1005,10 @@ export interface LazyPageRequest<Q = undefined> extends LazyFetchOptions {
  *
  * A bare array is the whole answer for an endpoint that returns rows and nothing else. The
  * envelope carries whatever else it knows, and every field is optional because most endpoints
- * report one or two of them rather than all three — see {@link LazyPagesApi.hasMore} for how they
+ * report one or two of them rather than all three — see {@link LazyObservablePagesApi.hasMore} for how they
  * combine.
  */
-export type LazyPageResult<T> =
+export type LazyObservablePageResult<T> =
   | T[]
   | {
       items: T[];
@@ -1011,12 +1023,12 @@ export type LazyPageResult<T> =
       hasMore?: boolean;
     };
 
-export type LazyPagesFetch<T, Q = undefined> = (
-  request: LazyPageRequest<Q>,
-) => Promise<LazyPageResult<T>>;
+export type LazyObservablePagesFetch<T, Q = undefined> = (
+  request: LazyObservablePageRequest<Q>,
+) => Promise<LazyObservablePageResult<T>>;
 
 /**
- * Options for `lazyPages`. A deliberate subset of {@link LazyOptions}, and the two that are
+ * Options for `lazyPages`. A deliberate subset of {@link LazyObservableOptions}, and the two that are
  * missing are missing for reasons rather than oversight:
  *
  * - **`initialValue`** — a seed cannot say which cursor follows it, so it could be listed but
@@ -1026,8 +1038,8 @@ export type LazyPagesFetch<T, Q = undefined> = (
  *   who had scrolled to page eight back to the top on a timer. Refresh a paged list on an event
  *   (`invalidate()`), not on a clock.
  */
-export interface LazyPagesOptions<T, Q = undefined> extends Pick<
-  LazyOptions,
+export interface LazyObservablePagesOptions<T, Q = undefined> extends Pick<
+  LazyObservableOptions,
   "deep" | "keepOnUnobserved" | "trackDependencies" | "debugName"
 > {
   /**
@@ -1037,7 +1049,7 @@ export interface LazyPagesOptions<T, Q = undefined> extends Pick<
    * shorter than this is the last one — so it should match what the server actually returns.
    */
   pageSize?: number;
-  /** The query the first page is fetched with, before any {@link LazyPagesApi.setQuery}. */
+  /** The query the first page is fetched with, before any {@link LazyObservablePagesApi.setQuery}. */
   query?: Q;
   /**
    * A row's identity, used to drop a record that a later page repeats.
@@ -1053,16 +1065,16 @@ export interface LazyPagesOptions<T, Q = undefined> extends Pick<
 }
 
 /**
- * Everything a {@link LazyArray} has, plus what only an accumulating list can answer.
+ * Everything a {@link LazyObservableArray} has, plus what only an accumulating list can answer.
  *
  * Note which of these observe the list and which do not. `value`, `loaded`, `error` and
  * `loadingMore` do, so a render gated on any of them keeps the list alive and triggers its first
  * load. `hasMore`, `total`, `pages` and `fetching` do **not** — they describe the requests rather
  * than the rows, so a footer that renders "1–100 of 4,382" can't pin a list in memory or start a
  * fetch just by being on screen. It is the same split, and the same reasoning, as
- * {@link LazyApi.fetching} versus {@link LazyApi.refreshing}.
+ * {@link LazyObservableApi.fetching} versus {@link LazyObservableApi.refreshing}.
  */
-export interface LazyPagesApi<T, Q = undefined> extends LazyArrayApi<T> {
+export interface LazyObservablePagesApi<T, Q = undefined> extends LazyObservableArrayApi<T> {
   /**
    * Append the next page, resolving with the list once it lands.
    *
@@ -1104,7 +1116,7 @@ export interface LazyPagesApi<T, Q = undefined> extends LazyArrayApi<T> {
   loadAll(options?: { signal?: AbortSignal }): Promise<IObservableArray<T>>;
   /**
    * A page request is in flight *behind rows already held* — the append counterpart of
-   * {@link LazyApi.refreshing}, and mutually exclusive with it.
+   * {@link LazyObservableApi.refreshing}, and mutually exclusive with it.
    *
    * Reading it observes the list, so this is the one to gate a footer spinner on. The two never
    * overlap: a reload replaces the list and reports `refreshing`, a `loadMore` extends it and
@@ -1155,20 +1167,20 @@ export interface LazyPagesApi<T, Q = undefined> extends LazyArrayApi<T> {
 /**
  * A lazy over a list that grows a page at a time.
  *
- * It is a {@link LazyArray} in every respect that matters to something reading rows — one stable
+ * It is a {@link LazyObservableArray} in every respect that matters to something reading rows — one stable
  * observable array, `undefined` until the first page lands, `loaded` narrowing it, loading on
- * first observation and dropping when nothing watches — so anything that accepts a `LazyArray`
+ * first observation and dropping when nothing watches — so anything that accepts a `LazyObservableArray`
  * accepts one of these, the table's `data` included.
  *
  * What it adds is the distinction a single-fetch lazy structurally cannot draw: `reload()` starts
  * the list over, `loadMore()` extends it, and `refreshing` / `loadingMore` say which is running.
  */
-export type LazyPages<T = any, Q = undefined> =
-  | (LazyPagesApi<T, Q> & { loaded: true; value: IObservableArray<T> })
-  | (LazyPagesApi<T, Q> & { loaded: false; value: undefined });
+export type LazyObservablePages<T = any, Q = undefined> =
+  | (LazyObservablePagesApi<T, Q> & { loaded: true; value: IObservableArray<T> })
+  | (LazyObservablePagesApi<T, Q> & { loaded: false; value: undefined });
 
-/** The envelope form of {@link LazyPageResult}, after a bare array has been wrapped into one. */
-type PageEnvelope<T> = Exclude<LazyPageResult<T>, T[]>;
+/** The envelope form of {@link LazyObservablePageResult}, after a bare array has been wrapped into one. */
+type PageEnvelope<T> = Exclude<LazyObservablePageResult<T>, T[]>;
 
 /**
  * An accumulating list: one lazy, fetched a page at a time, for a dataset too large to hand over
@@ -1197,10 +1209,10 @@ type PageEnvelope<T> = Exclude<LazyPageResult<T>, T[]>;
  * | `reload()` | the first page again, replacing everything — the whole list, refetched |
  * | `setQuery(q)` | a different list; page one of it, rows held until it lands |
  */
-export function lazyPages<T, Q = undefined>(
-  fetch: LazyPagesFetch<T, Q>,
-  options?: LazyPagesOptions<T, Q>,
-): LazyPages<T, Q> {
+export function lazyObservablePages<T, Q = undefined>(
+  fetch: LazyObservablePagesFetch<T, Q>,
+  options?: LazyObservablePagesOptions<T, Q>,
+): LazyObservablePages<T, Q> {
   const {
     deep,
     pageSize = DEFAULT_PAGE_SIZE,
@@ -1216,7 +1228,7 @@ export function lazyPages<T, Q = undefined>(
 
   /**
    * Paging state, in its own observable and deliberately *not* wired into the observation hooks:
-   * see the note on {@link LazyPagesApi} for why reading `hasMore` must not start a fetch.
+   * see the note on {@link LazyObservablePagesApi} for why reading `hasMore` must not start a fetch.
    *
    * `deep: false` because every field is a primitive or an opaque query object the consumer owns.
    */
@@ -1287,7 +1299,7 @@ export function lazyPages<T, Q = undefined>(
         limit: pageSize,
         page: state.pages,
         query: state.query,
-      } satisfies Omit<LazyPageRequest<Q>, "signal">;
+      } satisfies Omit<LazyObservablePageRequest<Q>, "signal">;
     },
 
     apply(payload, kind) {
@@ -1336,7 +1348,7 @@ export function lazyPages<T, Q = undefined>(
   };
 
   const base = createLazy<T[]>(
-    fetch as unknown as LazyFetch<T[]>,
+    fetch as unknown as LazyObservableFetch<T[]>,
     rest,
     // Never seeded: `initialValue` is not among the options, and `set` is the honest way in.
     false,
@@ -1344,10 +1356,10 @@ export function lazyPages<T, Q = undefined>(
     pager,
   );
 
-  const api = base as unknown as LazyPages<T, Q>;
+  const api = base as unknown as LazyObservablePages<T, Q>;
 
   // Defined onto the engine's object rather than delegated through a second one: these are
-  // accessors, so a wrapper would mean a hand-written passthrough for every member of `LazyApi`
+  // accessors, so a wrapper would mean a hand-written passthrough for every member of `LazyObservableApi`
   // and one more thing to keep in step with it.
   Object.defineProperties(api, {
     loadingMore: {
@@ -1429,4 +1441,11 @@ export function lazyPages<T, Q = undefined>(
  * The value type a lazy resolves to. Inferred off `getOrLoad` rather than the type itself, so it
  * reads through the `loaded` union without needing to match either member.
  */
-export type InferLazy<O> = O extends { getOrLoad(): Promise<infer T> } ? T : never;
+export type InferLazyObservable<O> = O extends { getOrLoad(): Promise<infer T> } ? T : never;
+
+/** Shorthand for {@link lazyObservable}. */
+export const lazy = lazyObservable;
+/** Shorthand for {@link lazyObservableArray}. */
+export const lazyArray = lazyObservableArray;
+/** Shorthand for {@link lazyObservablePages}. */
+export const lazyPages = lazyObservablePages;

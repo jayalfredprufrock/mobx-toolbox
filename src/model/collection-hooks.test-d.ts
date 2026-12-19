@@ -14,7 +14,7 @@
 import * as T from "typebox";
 import { makeModel } from "./make-model";
 import { useCollection, usePagedCollection, type UseCollectionOptions } from "./use-collection";
-import type { LazyPageResult } from "../lazy/lazy";
+import type { LazyObservablePageResult } from "../lazy/lazy";
 
 const SurveySchema = T.Object({ id: T.Number(), orgId: T.String(), title: T.String() });
 type SurveyPayload = T.Static<typeof SurveySchema>;
@@ -31,7 +31,7 @@ declare const pageSurveys: (args: {
   cursor: string | undefined;
   limit: number;
   signal: AbortSignal;
-}) => Promise<LazyPageResult<SurveyPayload>>;
+}) => Promise<LazyObservablePageResult<SurveyPayload>>;
 
 declare const orgId: string;
 declare const q: string;
@@ -109,7 +109,7 @@ declare const search: (args: {
   where: string[];
   order: string[];
   cursor: string | undefined;
-}) => Promise<LazyPageResult<SurveyPayload>>;
+}) => Promise<LazyObservablePageResult<SurveyPayload>>;
 
 usePagedCollection<typeof Survey, Query>(Survey, ({ query, cursor }) =>
   search({ where: query.filters, order: query.sorts, cursor }),

@@ -14,7 +14,7 @@ import {
 import { ColumnModel } from "./column.model";
 import { SetFilter } from "../filter/set-filter.model";
 import { TableSearchFilter } from "./search-filter.model";
-import type { LazyArray, LazyPages } from "../lazy/lazy";
+import type { LazyObservableArray, LazyObservablePages } from "../lazy/lazy";
 import type {
   ColumnDef,
   ColumnSort,
@@ -142,7 +142,11 @@ export class TableModel<T extends RowData = any> {
    * out a *different* lazy per key, so `store.byOrg({ orgId })` is a new lazy whenever `orgId`
    * changes. See {@link setData}.
    */
-  private binding: LazyArray<T> | LazyPages<T, TableQuery> | (() => T[]) | undefined;
+  private binding:
+    | LazyObservableArray<T>
+    | LazyObservablePages<T, TableQuery>
+    | (() => T[])
+    | undefined;
 
   /**
    * The status a caller supplies for a dataset that cannot describe its own — see
@@ -224,7 +228,7 @@ export class TableModel<T extends RowData = any> {
    * row → id, from `config.getRowId` when given and from the row's own object identity otherwise.
    *
    * The default used to be the row's *index*, which is only safe while the dataset is re-applied
-   * wholesale: a source that replaces its contents in place — which is what a `LazyArray`
+   * wholesale: a source that replaces its contents in place — which is what a `LazyObservableArray`
    * does — would leave a selected index pointing at whatever row later occupied that slot.
    *
    * Keyed by `RowData` rather than `T` so a lookup takes a row from the untyped components
@@ -560,7 +564,7 @@ export class TableModel<T extends RowData = any> {
    * *observed*, so it can't keep one alive or trigger a load. A mounted table is already observing
    * its lazy, so reading through here is safe.)
    */
-  get lazy(): LazyArray<T> | undefined {
+  get lazy(): LazyObservableArray<T> | undefined {
     return isLazy(this.binding) ? this.binding : undefined;
   }
 
@@ -574,7 +578,7 @@ export class TableModel<T extends RowData = any> {
    * A paged source is also what {@link mode} infers from, and the only shape the table drives by
    * itself: it pushes {@link query} into it and asks for the next page as the window nears the end.
    */
-  get pages(): LazyPages<T, TableQuery> | undefined {
+  get pages(): LazyObservablePages<T, TableQuery> | undefined {
     return isPaged(this.binding) ? this.binding : undefined;
   }
 
@@ -1151,7 +1155,7 @@ export class TableModel<T extends RowData = any> {
     // no window where a replaced lazy can still write its rows back over the new dataset.
     //
     // A lazy is tracked by the *identity* of its `value`, not a copy of its contents. That is what
-    // lets a `LazyArray` — which keeps one array for its lifetime and replaces the
+    // lets a `LazyObservableArray` — which keeps one array for its lifetime and replaces the
     // contents on each load — be applied exactly once: later loads reach the table's computeds
     // through MobX directly, with no re-application and no copy of every row.
     //
@@ -1298,7 +1302,9 @@ export class TableModel<T extends RowData = any> {
    * Row-keyed state is not cleared: rows are intersected, so with `getRowId` configured a row
    * present in both datasets keeps its selection and expansion.
    */
-  setData(data: T[] | (() => T[]) | LazyArray<T> | LazyPages<T, TableQuery>): void {
+  setData(
+    data: T[] | (() => T[]) | LazyObservableArray<T> | LazyObservablePages<T, TableQuery>,
+  ): void {
     // Nothing to arm or disarm: the rows reaction reads through `binding`, so assigning it is the
     // whole operation. An array clears the binding — there is nothing to read through — and is
     // applied outright.

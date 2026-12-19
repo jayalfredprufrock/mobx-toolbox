@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { autorun, isObservableArray, observable, reaction, runInAction } from "mobx";
-import { lazyPages, type LazyPageRequest, type LazyPageResult } from "./lazy";
+import { lazyPages, type LazyObservablePageRequest, type LazyObservablePageResult } from "./lazy";
 
 interface Row {
   id: number;
@@ -27,24 +27,34 @@ describe("lazyPages", () => {
 
   /** A cursor-paginated endpoint over `total` rows, `size` at a time. */
   const cursorApi = (total: number, size = 2) => {
-    const fetch = vi.fn(({ cursor, limit }: LazyPageRequest<any>): Promise<LazyPageResult<Row>> => {
-      const start = cursor === undefined ? 0 : Number(cursor);
-      const items = rows(start, Math.min(limit ?? size, total - start));
-      const next = start + items.length;
-      return Promise.resolve({ items, cursor: next < total ? String(next) : null, total });
-    });
+    const fetch = vi.fn(
+      ({
+        cursor,
+        limit,
+      }: LazyObservablePageRequest<any>): Promise<LazyObservablePageResult<Row>> => {
+        const start = cursor === undefined ? 0 : Number(cursor);
+        const items = rows(start, Math.min(limit ?? size, total - start));
+        const next = start + items.length;
+        return Promise.resolve({ items, cursor: next < total ? String(next) : null, total });
+      },
+    );
     return fetch;
   };
 
   /** The same, but each page takes a few ms — so a walk can be interrupted mid-flight. */
   const pacedApi = (total: number, size: number, ms = 4) =>
-    vi.fn(async ({ cursor, limit }: LazyPageRequest<any>): Promise<LazyPageResult<Row>> => {
-      await new Promise((r) => setTimeout(r, ms));
-      const start = cursor === undefined ? 0 : Number(cursor);
-      const items = rows(start, Math.min(limit ?? size, total - start));
-      const next = start + items.length;
-      return { items, cursor: next < total ? String(next) : null, total };
-    });
+    vi.fn(
+      async ({
+        cursor,
+        limit,
+      }: LazyObservablePageRequest<any>): Promise<LazyObservablePageResult<Row>> => {
+        await new Promise((r) => setTimeout(r, ms));
+        const start = cursor === undefined ? 0 : Number(cursor);
+        const items = rows(start, Math.min(limit ?? size, total - start));
+        const next = start + items.length;
+        return { items, cursor: next < total ? String(next) : null, total };
+      },
+    );
 
   // -------------------------------------------------------------------------
   // it is a lazy first
@@ -321,7 +331,7 @@ describe("lazyPages", () => {
 
   test("loadAll rejects on a failed page and keeps what it had", async () => {
     let calls = 0;
-    const fetch = vi.fn(({ cursor, limit }: LazyPageRequest<undefined>) => {
+    const fetch = vi.fn(({ cursor, limit }: LazyObservablePageRequest<undefined>) => {
       if (++calls === 3) return Promise.reject(new Error("boom"));
       const start = cursor === undefined ? 0 : Number(cursor);
       return Promise.resolve({ items: rows(start, limit), cursor: String(start + limit) });
@@ -357,9 +367,9 @@ describe("lazyPages", () => {
   });
 
   test("refreshing reports a reload and loadingMore reports an append; never both", async () => {
-    let release!: (r: LazyPageResult<Row>) => void;
+    let release!: (r: LazyObservablePageResult<Row>) => void;
     const fetch = vi.fn(
-      (): Promise<LazyPageResult<Row>> => new Promise((resolve) => (release = resolve)),
+      (): Promise<LazyObservablePageResult<Row>> => new Promise((resolve) => (release = resolve)),
     );
     const feed = lazyPages(fetch, { pageSize: 2 });
 
@@ -386,9 +396,9 @@ describe("lazyPages", () => {
   });
 
   test("rows stay readable while a reload is in flight", async () => {
-    let release!: (r: LazyPageResult<Row>) => void;
+    let release!: (r: LazyObservablePageResult<Row>) => void;
     const fetch = vi
-      .fn<() => Promise<LazyPageResult<Row>>>()
+      .fn<() => Promise<LazyObservablePageResult<Row>>>()
       .mockResolvedValueOnce({ items: rows(0, 2), cursor: "2" })
       .mockImplementation(() => new Promise((resolve) => (release = resolve)));
     const feed = lazyPages(fetch, { pageSize: 2 });
@@ -405,9 +415,11 @@ describe("lazyPages", () => {
 
   test("setQuery starts the list over, keeping rows readable until page one lands", async () => {
     const seen: unknown[] = [];
-    let release!: (r: LazyPageResult<Row>) => void;
+    let release!: (r: LazyObservablePageResult<Row>) => void;
     const fetch = vi.fn(
-      ({ query }: LazyPageRequest<{ status: string }>): Promise<LazyPageResult<Row>> => {
+      ({
+        query,
+      }: LazyObservablePageRequest<{ status: string }>): Promise<LazyObservablePageResult<Row>> => {
         seen.push(query);
         return new Promise((resolve) => (release = resolve));
       },
@@ -483,7 +495,7 @@ describe("lazyPages", () => {
 
   test("an empty page ends the list whatever it claims", async () => {
     const fetch = vi
-      .fn<() => Promise<LazyPageResult<Row>>>()
+      .fn<() => Promise<LazyObservablePageResult<Row>>>()
       .mockResolvedValue({ items: [], hasMore: true, cursor: "next" });
     const feed = lazyPages(fetch, { pageSize: 2 });
 
@@ -496,7 +508,7 @@ describe("lazyPages", () => {
 
   test("an explicit hasMore outranks cursor and total", async () => {
     const fetch = vi
-      .fn<() => Promise<LazyPageResult<Row>>>()
+      .fn<() => Promise<LazyObservablePageResult<Row>>>()
       .mockResolvedValue({ items: rows(0, 2), hasMore: false, cursor: "2", total: 100 });
     const feed = lazyPages(fetch, { pageSize: 2 });
 
@@ -506,7 +518,7 @@ describe("lazyPages", () => {
 
   test("a null cursor ends the list", async () => {
     const fetch = vi
-      .fn<() => Promise<LazyPageResult<Row>>>()
+      .fn<() => Promise<LazyObservablePageResult<Row>>>()
       .mockResolvedValue({ items: rows(0, 2), cursor: null });
     const feed = lazyPages(fetch, { pageSize: 2 });
 
@@ -516,7 +528,7 @@ describe("lazyPages", () => {
 
   test("total decides when there is no cursor — offset pagination", async () => {
     const fetch = vi.fn(
-      ({ offset, limit }: LazyPageRequest<any>): Promise<LazyPageResult<Row>> =>
+      ({ offset, limit }: LazyObservablePageRequest<any>): Promise<LazyObservablePageResult<Row>> =>
         Promise.resolve({ items: rows(offset, Math.min(limit, 5 - offset)), total: 5 }),
     );
     const feed = lazyPages(fetch, { pageSize: 2 });
@@ -532,7 +544,7 @@ describe("lazyPages", () => {
 
   test("a bare array is a page, and a short one is the last", async () => {
     const fetch = vi
-      .fn<() => Promise<LazyPageResult<Row>>>()
+      .fn<() => Promise<LazyObservablePageResult<Row>>>()
       .mockResolvedValueOnce(rows(0, 2))
       .mockResolvedValueOnce(rows(2, 1));
     const feed = lazyPages(fetch, { pageSize: 2 });
@@ -552,7 +564,7 @@ describe("lazyPages", () => {
 
   test("dedupeBy drops a record a later page repeats", async () => {
     const fetch = vi
-      .fn<() => Promise<LazyPageResult<Row>>>()
+      .fn<() => Promise<LazyObservablePageResult<Row>>>()
       .mockResolvedValueOnce({ items: rows(0, 3), cursor: "3" })
       .mockResolvedValueOnce({ items: [...rows(2, 1), ...rows(3, 2)], cursor: "5" });
     const feed = lazyPages(fetch, { pageSize: 3, dedupeBy: (r) => r.id });
@@ -567,7 +579,7 @@ describe("lazyPages", () => {
 
   test("dedupe state resets when the list starts over", async () => {
     const fetch = vi
-      .fn<() => Promise<LazyPageResult<Row>>>()
+      .fn<() => Promise<LazyObservablePageResult<Row>>>()
       .mockResolvedValue({ items: rows(0, 2), cursor: "2" });
     const feed = lazyPages(fetch, { pageSize: 2, dedupeBy: (r) => r.id });
 
@@ -583,7 +595,9 @@ describe("lazyPages", () => {
 
   test("a failed append keeps the pages already held", async () => {
     const fetch = vi
-      .fn<(request: LazyPageRequest<undefined>) => Promise<LazyPageResult<Row>>>()
+      .fn<
+        (request: LazyObservablePageRequest<undefined>) => Promise<LazyObservablePageResult<Row>>
+      >()
       .mockResolvedValueOnce({ items: rows(0, 2), cursor: "2" })
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValue({ items: rows(2, 2), cursor: "4" });
@@ -605,7 +619,9 @@ describe("lazyPages", () => {
   });
 
   test("a failed first load reports the error and holds nothing", async () => {
-    const fetch = vi.fn<() => Promise<LazyPageResult<Row>>>().mockRejectedValue(new Error("nope"));
+    const fetch = vi
+      .fn<() => Promise<LazyObservablePageResult<Row>>>()
+      .mockRejectedValue(new Error("nope"));
     const feed = lazyPages(fetch, { pageSize: 2 });
 
     await expect(feed.getOrLoad()).rejects.toThrow("nope");
@@ -616,11 +632,13 @@ describe("lazyPages", () => {
 
   test("a superseded page request is aborted and never applied", async () => {
     const signals: AbortSignal[] = [];
-    let release!: (r: LazyPageResult<Row>) => void;
-    const fetch = vi.fn(({ signal }: LazyPageRequest<any>): Promise<LazyPageResult<Row>> => {
-      signals.push(signal);
-      return new Promise((resolve) => (release = resolve));
-    });
+    let release!: (r: LazyObservablePageResult<Row>) => void;
+    const fetch = vi.fn(
+      ({ signal }: LazyObservablePageRequest<any>): Promise<LazyObservablePageResult<Row>> => {
+        signals.push(signal);
+        return new Promise((resolve) => (release = resolve));
+      },
+    );
     const feed = lazyPages(fetch, { pageSize: 2 });
 
     const first = feed.getOrLoad();
@@ -675,14 +693,19 @@ describe("lazyPages", () => {
 
   test("trackDependencies starts the list over when a dependency changes", async () => {
     const status = observable.box("draft");
-    const fetch = vi.fn(({ cursor, limit }: LazyPageRequest<any>): Promise<LazyPageResult<Row>> => {
-      void status.get();
-      const start = cursor === undefined ? 0 : Number(cursor);
-      return Promise.resolve({
-        items: rows(start, limit),
-        cursor: String(start + limit),
-      });
-    });
+    const fetch = vi.fn(
+      ({
+        cursor,
+        limit,
+      }: LazyObservablePageRequest<any>): Promise<LazyObservablePageResult<Row>> => {
+        void status.get();
+        const start = cursor === undefined ? 0 : Number(cursor);
+        return Promise.resolve({
+          items: rows(start, limit),
+          cursor: String(start + limit),
+        });
+      },
+    );
     const feed = lazyPages(fetch, { pageSize: 2, trackDependencies: true });
 
     observe(() => void feed.value);
@@ -701,11 +724,16 @@ describe("lazyPages", () => {
 
   test("an append does not re-enter dependency tracking", async () => {
     const status = observable.box("draft");
-    const fetch = vi.fn(({ cursor, limit }: LazyPageRequest<any>): Promise<LazyPageResult<Row>> => {
-      void status.get();
-      const start = cursor === undefined ? 0 : Number(cursor);
-      return Promise.resolve({ items: rows(start, limit), cursor: String(start + limit) });
-    });
+    const fetch = vi.fn(
+      ({
+        cursor,
+        limit,
+      }: LazyObservablePageRequest<any>): Promise<LazyObservablePageResult<Row>> => {
+        void status.get();
+        const start = cursor === undefined ? 0 : Number(cursor);
+        return Promise.resolve({ items: rows(start, limit), cursor: String(start + limit) });
+      },
+    );
     const feed = lazyPages(fetch, { pageSize: 2, trackDependencies: true });
 
     observe(() => void feed.value);
@@ -729,7 +757,7 @@ describe("lazyPages", () => {
     // reaction's dependency set. If they ever leak in, every page that lands invalidates the
     // reaction and refetches, forever.
     const status = observable.box("draft");
-    const fetch = vi.fn(({ cursor, limit }: LazyPageRequest<undefined>) => {
+    const fetch = vi.fn(({ cursor, limit }: LazyObservablePageRequest<undefined>) => {
       void status.get();
       const start = cursor === undefined ? 0 : Number(cursor);
       return Promise.resolve({
@@ -758,7 +786,7 @@ describe("lazyPages", () => {
   });
 
   test("setQuery costs exactly one request under dependency tracking", async () => {
-    const fetch = vi.fn(({ cursor, limit }: LazyPageRequest<{ a: number }>) => {
+    const fetch = vi.fn(({ cursor, limit }: LazyObservablePageRequest<{ a: number }>) => {
       const start = cursor === undefined ? 0 : Number(cursor);
       return Promise.resolve({ items: rows(start, limit), cursor: String(start + limit) });
     });
@@ -824,7 +852,7 @@ describe("lazyPages", () => {
   });
 
   // -------------------------------------------------------------------------
-  // it substitutes for a LazyArray
+  // it substitutes for a LazyObservableArray
   // -------------------------------------------------------------------------
 
   test("keepOnUnobserved holds every page loaded", async () => {

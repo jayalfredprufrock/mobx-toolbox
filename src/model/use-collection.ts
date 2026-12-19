@@ -2,12 +2,12 @@ import { useStable } from "../react-util/useStable";
 import { useParamsFetch, type WithoutTracking } from "../lazy/params";
 import type * as T from "typebox";
 import type {
-  LazyFetch,
-  LazyFetchOptions,
-  LazyArray,
-  LazyPageRequest,
-  LazyPageResult,
-  LazyPages,
+  LazyObservableFetch,
+  LazyObservableFetchOptions,
+  LazyObservableArray,
+  LazyObservablePageRequest,
+  LazyObservablePageResult,
+  LazyObservablePages,
 } from "../lazy/lazy";
 import {
   makeStore,
@@ -40,7 +40,7 @@ export interface UseCollectionOptions<P, M> extends WithoutTracking<CollectionOp
   /**
    * Wait this long, in milliseconds, after a param change before the request goes out, restarting
    * the wait on every change. `fetching` is `true` throughout, and only a param change waits — see
-   * `UseLazyParamsOptions.debounce` in `lazy`.
+   * `UseLazyObservableParamsOptions.debounce` in `lazy`.
    */
   debounce?: number;
 }
@@ -110,7 +110,7 @@ const storeClassFor = (model: AnyModelClass): new () => any => {
  */
 export function useCollection<MC extends AnyModelClass>(
   model: MC,
-  fetch: LazyFetch<Payload<MC>[]>,
+  fetch: LazyObservableFetch<Payload<MC>[]>,
   // `params?: never` is what keeps this overload out of the way of the one below. Without it,
   // options carrying `params` *and* anything else — `{ params, debounce }` — resolved to
   // neither overload: this one is only rejected by an excess-property check, which TypeScript
@@ -118,17 +118,17 @@ export function useCollection<MC extends AnyModelClass>(
   // every one of its parameters read as an implicit `any`. Spelled the same way `UseTableConfig`
   // separates its two arms.
   options?: WithoutTracking<CollectionOptions<InstanceType<MC>>> & { params?: never },
-): LazyArray<InstanceType<MC>>;
+): LazyObservableArray<InstanceType<MC>>;
 export function useCollection<MC extends AnyModelClass, P extends object>(
   model: MC,
-  fetch: (params: P, options: LazyFetchOptions) => Promise<Payload<MC>[]>,
+  fetch: (params: P, options: LazyObservableFetchOptions) => Promise<Payload<MC>[]>,
   options: UseCollectionOptions<P, InstanceType<MC>>,
-): LazyArray<InstanceType<MC>>;
+): LazyObservableArray<InstanceType<MC>>;
 
 export function useCollection(model: AnyModelClass, fetch: any, options?: any): any {
   // Keeping is the default here, the reverse of the lazy hooks: filters over one list are what
   // this hook is for.
-  const source = useParamsFetch<LazyFetchOptions>(fetch, options, false);
+  const source = useParamsFetch<LazyObservableFetchOptions>(fetch, options, false);
 
   // The store shares the list's lifetime. Discarding rebuilds both, so the previous list isn't left
   // registered for mutation handling — the old store is garbage along with it, and so is this one
@@ -173,21 +173,24 @@ export function useCollection(model: AnyModelClass, fetch: any, options?: any): 
  */
 export function usePagedCollection<MC extends AnyModelClass, Q = undefined>(
   model: MC,
-  fetch: (request: LazyPageRequest<Q>) => Promise<LazyPageResult<Payload<MC>>>,
+  fetch: (request: LazyObservablePageRequest<Q>) => Promise<LazyObservablePageResult<Payload<MC>>>,
   // See the note on `useCollection`'s first overload for why `params?: never` is here.
   options?: WithoutTracking<PagedCollectionOptions<InstanceType<MC>, Q>> & { params?: never },
-): LazyPages<InstanceType<MC>, Q>;
+): LazyObservablePages<InstanceType<MC>, Q>;
 export function usePagedCollection<MC extends AnyModelClass, P extends object, Q = undefined>(
   model: MC,
-  fetch: (params: P, request: LazyPageRequest<Q>) => Promise<LazyPageResult<Payload<MC>>>,
+  fetch: (
+    params: P,
+    request: LazyObservablePageRequest<Q>,
+  ) => Promise<LazyObservablePageResult<Payload<MC>>>,
   options: UsePagedCollectionOptions<P, InstanceType<MC>, Q>,
-): LazyPages<InstanceType<MC>, Q>;
+): LazyObservablePages<InstanceType<MC>, Q>;
 
 export function usePagedCollection(model: AnyModelClass, fetch: any, options?: any): any {
   // The same defaults and lifetimes as `useCollection`'s — see the notes there. Keeping survives a
   // `setQuery` from a table: the restart reinstalls the tracking reaction, and the pager's own state
   // stays out of the dependency set because it is read inside an action.
-  const source = useParamsFetch<LazyPageRequest<any>>(fetch, options, false);
+  const source = useParamsFetch<LazyObservablePageRequest<any>>(fetch, options, false);
 
   const store = useStable(() => new (storeClassFor(model))(), source.deps);
   return useStable(() => store.pagedCollection(source.fetch, source.options), source.deps);

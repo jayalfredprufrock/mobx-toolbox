@@ -1,6 +1,10 @@
-import { useLazy, type UseLazyParamsOptions } from "../lazy/use-lazy";
+import { useLazy, type UseLazyObservableParamsOptions } from "../lazy/use-lazy";
 import type { WithoutTracking } from "../lazy/params";
-import type { Lazy, LazyFetchOptions, LazyOptions } from "../lazy/lazy";
+import type {
+  LazyObservable,
+  LazyObservableFetchOptions,
+  LazyObservableOptions,
+} from "../lazy/lazy";
 import type { AnyModelClass } from "./make-store";
 
 /**
@@ -47,13 +51,13 @@ type FetchArgs<MC> =
  * Whether the hook can drive this model's `get`.
  *
  * Every other layer that calls a fetch *declares* the shape it will call — `lazy` takes a
- * `LazyFetch`, `collection` the same, `collectionMap` a `(key, options)`, `pagedCollection` a
+ * `LazyObservableFetch`, `collection` the same, `collectionMap` a `(key, options)`, `pagedCollection` a
  * `(request)` — so a fetcher with an argument they can't fill is rejected where it is attached.
  * This hook is the one that inherits its fetcher's signature from the model config, which is
  * deliberately pass-through, so it has to state the same contract here instead.
  *
  * The contract is `get(keys, options?)`, or `get(options?)` with no keys, and the question asked of
- * that trailing parameter is whether a `LazyFetchOptions` can *satisfy* it — not whether it is
+ * that trailing parameter is whether a `LazyObservableFetchOptions` can *satisfy* it — not whether it is
  * spelled one. That admits the partial shapes a client declares for itself: `RequestInit`,
  * `{ signal?: AbortSignal }`, an optional bag, a required one. It also admits a fetcher taking
  * nothing after its params, where the bag is ignored as in any JavaScript call, and one with an
@@ -65,7 +69,11 @@ type FetchArgs<MC> =
  * as its `expand`, and the request would get no signal at all.
  */
 type HookFetchable<MC> =
-  FetchArgs<MC> extends [] ? true : [LazyFetchOptions] extends FetchArgs<MC> ? true : false;
+  FetchArgs<MC> extends []
+    ? true
+    : [LazyObservableFetchOptions] extends FetchArgs<MC>
+      ? true
+      : false;
 
 /**
  * Attached to the model argument so an unreachable fetcher fails here, at the hook, rather than by
@@ -83,16 +91,16 @@ type UseLazyInstead_GetTakesMoreThanParamsAndFetchOptions = {
  */
 type UseModelArgs<MC> =
   Keyless<MC> extends true
-    ? [options?: WithoutTracking<LazyOptions>]
+    ? [options?: WithoutTracking<LazyObservableOptions>]
     : [params: GetParams<MC>, options?: UseModelOptions];
 
 /**
- * `LazyOptions` plus what a param change does — see {@link UseLazyParamsOptions.discardOnChange}
- * and {@link UseLazyParamsOptions.debounce}. Only a keyed model has params to change, so a keyless
- * one takes `LazyOptions` alone. Neither takes `trackDependencies`: the params are the inputs.
+ * `LazyObservableOptions` plus what a param change does — see {@link UseLazyObservableParamsOptions.discardOnChange}
+ * and {@link UseLazyObservableParamsOptions.debounce}. Only a keyed model has params to change, so a keyless
+ * one takes `LazyObservableOptions` alone. Neither takes `trackDependencies`: the params are the inputs.
  */
-export type UseModelOptions = WithoutTracking<LazyOptions> &
-  Pick<UseLazyParamsOptions<object>, "discardOnChange" | "debounce">;
+export type UseModelOptions = WithoutTracking<LazyObservableOptions> &
+  Pick<UseLazyObservableParamsOptions<object>, "discardOnChange" | "debounce">;
 
 /**
  * One record, loaded in a component — the detail-page counterpart to {@link useCollection}.
@@ -130,7 +138,7 @@ export function useModel<MC extends AnyModelClass>(
       ? unknown
       : UseLazyInstead_GetTakesMoreThanParamsAndFetchOptions),
   ...args: UseModelArgs<MC>
-): Lazy<InstanceType<MC>> {
+): LazyObservable<InstanceType<MC>> {
   // Which argument holds what depends on whether the model declared keys — the same question
   // `buildParams()` asks, so a keyless model's `get` is called with the fetch options first rather
   // than with a placeholder ahead of them.

@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { observer } from "mobx-react-lite";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
-import { lazyPages, type LazyPages } from "../lazy/lazy";
+import { lazyPages, type LazyObservablePages } from "../lazy/lazy";
 import { SetFilter } from "../filter/set-filter.model";
 import { Table } from "./components";
 import { useTable } from "./use-table";
@@ -67,7 +67,7 @@ describe("a paged table, end to end", () => {
       feed,
       onTable,
     }: {
-      feed: LazyPages<Survey, TableQuery>;
+      feed: LazyObservablePages<Survey, TableQuery>;
       onTable?: (table: TableModel) => void;
     }) => {
       const table = useTable<Survey>({ data: feed, columns });

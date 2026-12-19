@@ -1,6 +1,6 @@
 import { autorun } from "mobx";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { lazy, lazyArray, type Lazy } from "./lazy";
+import { lazy, lazyArray, type LazyObservable } from "./lazy";
 
 /**
  * Which predicates are safe to gate a render on.
@@ -137,7 +137,7 @@ describe("gating a placeholder on a lazy", () => {
 });
 
 describe("refreshing", () => {
-  const held = (): { subject: Lazy<number>; resolve: (v: number) => void } => {
+  const held = (): { subject: LazyObservable<number>; resolve: (v: number) => void } => {
     let resolve: ((v: number) => void) | undefined;
     const subject = lazy<number>(
       () =>

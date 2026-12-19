@@ -4,27 +4,27 @@ import {
   lazy,
   lazyArray,
   lazyPages,
-  type LazyFetch,
-  type LazyFetchOptions,
-  type Lazy,
-  type LazyArray,
-  type LazyArrayOptions,
-  type LazyOptions,
-  type LazyOptionsWithInitialValue,
-  type LazyPages,
-  type LazyPagesFetch,
-  type LazyPagesOptions,
-  type LazyPageRequest,
-  type LazyPageResult,
-  type LoadedLazy,
-  type LoadedLazyArray,
+  type LazyObservableFetch,
+  type LazyObservableFetchOptions,
+  type LazyObservable,
+  type LazyObservableArray,
+  type LazyObservableArrayOptions,
+  type LazyObservableOptions,
+  type LazyObservableOptionsWithInitialValue,
+  type LazyObservablePages,
+  type LazyObservablePagesFetch,
+  type LazyObservablePagesOptions,
+  type LazyObservablePageRequest,
+  type LazyObservablePageResult,
+  type LoadedLazyObservable,
+  type LoadedLazyObservableArray,
 } from "./lazy";
 
 /**
  * The options that make a hook's lazy follow the component's inputs: the `params` themselves, and
  * what a change to them does.
  */
-export interface UseLazyParamsOptions<P> {
+export interface UseLazyObservableParamsOptions<P> {
   params: P;
   /**
    * What a param change does to the value already held. `true` (the default) starts over: the
@@ -73,7 +73,7 @@ export interface UseLazyParamsOptions<P> {
  * navigated away from while the next one loads would be a lie. Pass `discardOnChange: false` when
  * the params refine one value instead, and a change refetches in place with the value readable
  * throughout; `debounce: ms` then folds a burst of keystrokes into one request. See
- * {@link UseLazyParamsOptions.discardOnChange} and {@link UseLazyParamsOptions.debounce}.
+ * {@link UseLazyObservableParamsOptions.discardOnChange} and {@link UseLazyObservableParamsOptions.debounce}.
  *
  * Everything the fetch reads from outside goes in `params` — a store's observable included, read in
  * the component and passed in — since that is what decides what a change does. The fetch itself is
@@ -89,28 +89,31 @@ export interface UseLazyParamsOptions<P> {
  * you want, since the seed describes the inputs it was written for; a keeping one refetches over
  * whatever is held.
  */
-export function useLazy<T>(
-  fetch: LazyFetch<T>,
+export function useLazyObservable<T>(
+  fetch: LazyObservableFetch<T>,
   // `params?: never` separates these overloads from the params ones below, exactly as it does for
   // `useCollection` — see the note there.
-  options: WithoutTracking<LazyOptionsWithInitialValue<T>> & { initialValue: T; params?: never },
-): LoadedLazy<T>;
-export function useLazy<T>(
-  fetch: LazyFetch<T>,
-  options?: WithoutTracking<LazyOptions> & { params?: never },
-): Lazy<T>;
-export function useLazy<T, P extends object>(
-  fetch: (params: P, options: LazyFetchOptions) => Promise<T>,
-  options: WithoutTracking<LazyOptionsWithInitialValue<T>> &
-    UseLazyParamsOptions<P> & { initialValue: T },
-): LoadedLazy<T>;
-export function useLazy<T, P extends object>(
-  fetch: (params: P, options: LazyFetchOptions) => Promise<T>,
-  options: WithoutTracking<LazyOptions> & UseLazyParamsOptions<P>,
-): Lazy<T>;
+  options: WithoutTracking<LazyObservableOptionsWithInitialValue<T>> & {
+    initialValue: T;
+    params?: never;
+  },
+): LoadedLazyObservable<T>;
+export function useLazyObservable<T>(
+  fetch: LazyObservableFetch<T>,
+  options?: WithoutTracking<LazyObservableOptions> & { params?: never },
+): LazyObservable<T>;
+export function useLazyObservable<T, P extends object>(
+  fetch: (params: P, options: LazyObservableFetchOptions) => Promise<T>,
+  options: WithoutTracking<LazyObservableOptionsWithInitialValue<T>> &
+    UseLazyObservableParamsOptions<P> & { initialValue: T },
+): LoadedLazyObservable<T>;
+export function useLazyObservable<T, P extends object>(
+  fetch: (params: P, options: LazyObservableFetchOptions) => Promise<T>,
+  options: WithoutTracking<LazyObservableOptions> & UseLazyObservableParamsOptions<P>,
+): LazyObservable<T>;
 
-export function useLazy(fetch: any, options?: any): any {
-  const source = useParamsFetch<LazyFetchOptions>(fetch, options, true);
+export function useLazyObservable(fetch: any, options?: any): any {
+  const source = useParamsFetch<LazyObservableFetchOptions>(fetch, options, true);
   return useStable(() => lazy(source.fetch, source.options), source.deps);
 }
 
@@ -144,25 +147,26 @@ export function useLazy(fetch: any, options?: any): any {
  * check — `initialValue: []` included, which is how you say "there are none yet, and that is a
  * fact" rather than "not known yet".
  */
-export function useLazyArray<T>(
-  fetch: LazyFetch<T[]>,
-  options: WithoutTracking<LazyArrayOptions<T>> & { initialValue: T[]; params?: never },
-): LoadedLazyArray<T>;
-export function useLazyArray<T>(
-  fetch: LazyFetch<T[]>,
-  options?: WithoutTracking<LazyArrayOptions<T>> & { params?: never },
-): LazyArray<T>;
-export function useLazyArray<T, P extends object>(
-  fetch: (params: P, options: LazyFetchOptions) => Promise<T[]>,
-  options: WithoutTracking<LazyArrayOptions<T>> & UseLazyParamsOptions<P> & { initialValue: T[] },
-): LoadedLazyArray<T>;
-export function useLazyArray<T, P extends object>(
-  fetch: (params: P, options: LazyFetchOptions) => Promise<T[]>,
-  options: WithoutTracking<LazyArrayOptions<T>> & UseLazyParamsOptions<P>,
-): LazyArray<T>;
+export function useLazyObservableArray<T>(
+  fetch: LazyObservableFetch<T[]>,
+  options: WithoutTracking<LazyObservableArrayOptions<T>> & { initialValue: T[]; params?: never },
+): LoadedLazyObservableArray<T>;
+export function useLazyObservableArray<T>(
+  fetch: LazyObservableFetch<T[]>,
+  options?: WithoutTracking<LazyObservableArrayOptions<T>> & { params?: never },
+): LazyObservableArray<T>;
+export function useLazyObservableArray<T, P extends object>(
+  fetch: (params: P, options: LazyObservableFetchOptions) => Promise<T[]>,
+  options: WithoutTracking<LazyObservableArrayOptions<T>> &
+    UseLazyObservableParamsOptions<P> & { initialValue: T[] },
+): LoadedLazyObservableArray<T>;
+export function useLazyObservableArray<T, P extends object>(
+  fetch: (params: P, options: LazyObservableFetchOptions) => Promise<T[]>,
+  options: WithoutTracking<LazyObservableArrayOptions<T>> & UseLazyObservableParamsOptions<P>,
+): LazyObservableArray<T>;
 
-export function useLazyArray(fetch: any, options?: any): any {
-  const source = useParamsFetch<LazyFetchOptions>(fetch, options, true);
+export function useLazyObservableArray(fetch: any, options?: any): any {
+  const source = useParamsFetch<LazyObservableFetchOptions>(fetch, options, true);
   return useStable(() => lazyArray(source.fetch, source.options), source.deps);
 }
 
@@ -195,20 +199,27 @@ export function useLazyArray(fetch: any, options?: any): any {
  * A discarding param change builds a new list, so it starts from the `query` option again rather
  * than from what was last set.
  */
-export function useLazyPages<T, Q = undefined>(
-  fetch: LazyPagesFetch<T, Q>,
+export function useLazyObservablePages<T, Q = undefined>(
+  fetch: LazyObservablePagesFetch<T, Q>,
   // See the note on `useLazy`'s first overload for why `params?: never` is here.
-  options?: WithoutTracking<LazyPagesOptions<T, Q>> & { params?: never },
-): LazyPages<T, Q>;
-export function useLazyPages<T, P extends object, Q = undefined>(
-  fetch: (params: P, request: LazyPageRequest<Q>) => Promise<LazyPageResult<T>>,
-  options: WithoutTracking<LazyPagesOptions<T, Q>> & UseLazyParamsOptions<P>,
-): LazyPages<T, Q>;
+  options?: WithoutTracking<LazyObservablePagesOptions<T, Q>> & { params?: never },
+): LazyObservablePages<T, Q>;
+export function useLazyObservablePages<T, P extends object, Q = undefined>(
+  fetch: (params: P, request: LazyObservablePageRequest<Q>) => Promise<LazyObservablePageResult<T>>,
+  options: WithoutTracking<LazyObservablePagesOptions<T, Q>> & UseLazyObservableParamsOptions<P>,
+): LazyObservablePages<T, Q>;
 
-export function useLazyPages(fetch: any, options?: any): any {
+export function useLazyObservablePages(fetch: any, options?: any): any {
   // Keeping restarts the list rather than refetching a value, and a query set through `setQuery`
   // survives it: the restart reinstalls the tracking reaction, and the pager's own state is read
   // inside an action, outside its dependencies.
-  const source = useParamsFetch<LazyPageRequest<any>>(fetch, options, true);
+  const source = useParamsFetch<LazyObservablePageRequest<any>>(fetch, options, true);
   return useStable(() => lazyPages(source.fetch, source.options), source.deps);
 }
+
+/** Shorthand for {@link useLazyObservable}. */
+export const useLazy = useLazyObservable;
+/** Shorthand for {@link useLazyObservableArray}. */
+export const useLazyArray = useLazyObservableArray;
+/** Shorthand for {@link useLazyObservablePages}. */
+export const useLazyPages = useLazyObservablePages;

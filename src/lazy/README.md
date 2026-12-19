@@ -4,18 +4,19 @@ Lazy-loading MobX observables that fetch their value on first observation and dr
 
 ## Naming
 
-The factories are `lazy`, `lazyArray` and `lazyPages`; the types are `Lazy`, `LazyArray`,
-`LazyPages`, `LazyApi`, `LazyArrayApi`, `LazyPagesApi`, `LazyOptions`, `LazyArrayOptions`,
-`LazyPagesOptions`, `LoadedLazy`, `LoadedLazyArray` and `InferLazy`.
+The factories are `lazyObservable`, `lazyObservableArray` and `lazyObservablePages`, with the
+shorthands `lazy`, `lazyArray` and `lazyPages` — the same functions, used throughout these docs.
+The hooks follow suit: `useLazyObservable`, `useLazyObservableArray` and `useLazyObservablePages`,
+shortened to `useLazy`, `useLazyArray` and `useLazyPages`. The
+types are `LazyObservable`, `LazyObservableArray`,
+`LazyObservablePages`, `LazyObservableApi`, `LazyObservableArrayApi`, `LazyObservablePagesApi`, `LazyObservableOptions`, `LazyObservableArrayOptions`,
+`LazyObservablePagesOptions`, `LoadedLazyObservable`, `LoadedLazyObservableArray` and `InferLazyObservable`.
 
 All three are the same machine with a different answer to one question — where the value lives and
 what a new one does to it. `lazy` holds a box and replaces it, `lazyArray` owns an array and
 replaces its contents, `lazyPages` owns an array and _appends_ to it. Everything else — loading on
 observation, dropping when unobserved, aborting a superseded request, staleness, dependency
 tracking — is one implementation, so using all three costs barely more than using one.
-
-These replaced the `lazyObservable*` / `LazyObservable*` spellings and the
-`mobx-toolbox/lazy-observable` import path, which were removed at 1.0.
 
 > **Importing alongside React?** `lazy` collides with `React.lazy`, which is common in the same
 > files that do route-level code splitting. Alias one of them at the import — `import { lazy as
@@ -430,9 +431,9 @@ rows.value; // IObservableArray<Survey> | undefined
 ```
 
 This works through `useLazy` and `useLazyArray` too, and the narrowed type is just the `loaded:
-true` arm of the union — so anything that accepts a `Lazy` still accepts a seeded one,
-`<LazyObserver>` and table `rows={...}` included. Name it `LoadedLazy<T>` or
-`LoadedLazyArray<T>` if you need to write it down.
+true` arm of the union — so anything that accepts a `LazyObservable` still accepts a seeded one,
+`<LazyObserver>` and table `rows={...}` included. Name it `LoadedLazyObservable<T>` or
+`LoadedLazyObservableArray<T>` if you need to write it down.
 
 ### `undefined` can be a seed, when it can be a value
 
@@ -457,14 +458,14 @@ readings stay true:
 ```ts
 declare const maybe: number | undefined;
 const c = lazy(api.countSurveys, { initialValue: maybe });
-// LoadedLazy<number | undefined> — loaded, and `value` still admits undefined
+// LoadedLazyObservable<number | undefined> — loaded, and `value` still admits undefined
 ```
 
 Pin the type and there is nothing left to widen, so it is rejected instead:
 
 ```ts
 lazy<number>(api.countSurveys, { initialValue: maybe });
-// ✗ 'initialValue' does not exist in type 'LazyOptions'
+// ✗ 'initialValue' does not exist in type 'LazyObservableOptions'
 ```
 
 Resolve it at the call site — `initialValue: maybe ?? 0`, or branch — rather than handing the lazy
@@ -495,7 +496,7 @@ start the list over. `value` is one observable array for the lifetime of the laz
 [`lazyArray`](#lazyarray)'s is, so a page landing reaches everything watching the contents without
 the array being replaced.
 
-That makes it a `LazyArray` as far as anything reading rows can tell — **anything that accepts one
+That makes it a `LazyObservableArray` as far as anything reading rows can tell — **anything that accepts one
 accepts this**, the table's `data` included.
 
 ### Three operations, not two
@@ -988,9 +989,6 @@ import { Lazy, LazyDefaults } from "@jayalfredprufrock/mobx-toolbox/lazy";
 <Lazy observe={users}>{(u) => <UserList users={u} />}</Lazy>;
 ```
 
-`Lazy` is also still the type of what `lazy()` returns. TypeScript keeps values and types apart, so
-`<Lazy>` renders the component and `Lazy<User[]>` names the object. One import covers both.
-
 ### Why a failed load can't just throw
 
 `lazy` captures errors rather than throwing them, and that is structural rather than a
@@ -1007,24 +1005,24 @@ turns a captured error back into one a boundary can see.
 
 ```ts
 import type {
-  Lazy, // the object returned by lazy() and useLazy()
-  LazyApi, // the half of it that doesn't depend on `loaded`
-  LazyArray, // the object returned by lazyArray() and useLazyArray()
-  LazyArrayApi, // the half of that which doesn't depend on `loaded`
-  LazyPages, // the object returned by lazyPages()
-  LazyPagesApi, // the same, minus the `loaded` union
-  LoadedLazy, // its `loaded: true` arm — what a seeded lazy() returns
-  LoadedLazyArray, // the same for a seeded lazyArray()
-  LazyOptions, // options for lazy()
-  LazyOptionsWithInitialValue, // ...plus the seed, for the seeded overload
-  LazyInvalidateOptions, // options for invalidate()
-  UseLazyParamsOptions, // { params, discardOnChange? } — what useLazy(), useLazyArray() and useLazyPages() add
-  LazyFetch, // ({ signal }: LazyFetchOptions) => Promise<T>
-  LazyFetchOptions, // what a fetch is handed — currently { signal }
-  LazyPagesOptions, // options for lazyPages()
-  LazyPagesFetch, // (request: LazyPageRequest) => Promise<LazyPageResult<T>>
-  LazyPageRequest, // LazyFetchOptions plus { cursor, offset, limit, page, query }
-  LazyPageResult, // T[], or { items, cursor?, total?, hasMore? }
-  InferLazy, // InferLazy<typeof obs> → T
+  LazyObservable, // the object returned by lazy() and useLazy()
+  LazyObservableApi, // the half of it that doesn't depend on `loaded`
+  LazyObservableArray, // the object returned by lazyArray() and useLazyArray()
+  LazyObservableArrayApi, // the half of that which doesn't depend on `loaded`
+  LazyObservablePages, // the object returned by lazyPages()
+  LazyObservablePagesApi, // the same, minus the `loaded` union
+  LoadedLazyObservable, // its `loaded: true` arm — what a seeded lazy() returns
+  LoadedLazyObservableArray, // the same for a seeded lazyArray()
+  LazyObservableOptions, // options for lazy()
+  LazyObservableOptionsWithInitialValue, // ...plus the seed, for the seeded overload
+  LazyObservableInvalidateOptions, // options for invalidate()
+  UseLazyObservableParamsOptions, // { params, discardOnChange? } — what useLazy(), useLazyArray() and useLazyPages() add
+  LazyObservableFetch, // ({ signal }: LazyObservableFetchOptions) => Promise<T>
+  LazyObservableFetchOptions, // what a fetch is handed — currently { signal }
+  LazyObservablePagesOptions, // options for lazyPages()
+  LazyObservablePagesFetch, // (request: LazyObservablePageRequest) => Promise<LazyObservablePageResult<T>>
+  LazyObservablePageRequest, // LazyObservableFetchOptions plus { cursor, offset, limit, page, query }
+  LazyObservablePageResult, // T[], or { items, cursor?, total?, hasMore? }
+  InferLazyObservable, // InferLazyObservable<typeof obs> → T
 } from "@jayalfredprufrock/mobx-toolbox/lazy";
 ```

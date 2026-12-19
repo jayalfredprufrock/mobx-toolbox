@@ -2,6 +2,7 @@ import type { InferLazy, Lazy, LazyArray } from "../lazy";
 import { observer } from "mobx-react-lite";
 import type React from "react";
 import { useSlowLoading, type SlowLoadingOptions } from "../../util/use-slow-loading";
+import { useLazyObserverDefaults } from "./lazy-observer-defaults";
 
 function ThrowError({ error }: { error: unknown }): never {
   throw error;
@@ -25,6 +26,10 @@ export interface LazyObserverErrorProps {
 }
 
 export interface LazyObserverBaseProps {
+  /**
+   * Shown while a value is missing. Falls back to the nearest `LazyObserverDefaults`; pass `null` to
+   * render nothing even under one.
+   */
   placeholder?: React.ReactNode;
   /**
    * Render a failure that leaves nothing to show, instead of throwing it to the nearest error
@@ -67,7 +72,13 @@ const LazyObserverImpl = observer(function LazyObserverImpl(props: {
   sustain?: boolean | SlowLoadingOptions;
   children: (...values: any[]) => React.ReactNode;
 }) {
-  const { observe, placeholder, error, sustain, children } = props;
+  const { observe, children } = props;
+  // Each prop falls back to the nearest `LazyObserverDefaults` on its own. `undefined` inherits;
+  // anything else, `null` included, is the caller's answer.
+  const defaults = useLazyObserverDefaults();
+  const placeholder = props.placeholder !== undefined ? props.placeholder : defaults.placeholder;
+  const error = props.error !== undefined ? props.error : defaults.error;
+  const sustain = props.sustain !== undefined ? props.sustain : defaults.sustain;
   const lazies = [observe].flat() as LO[];
 
   // Reading `loaded` is also what registers observation, so this gate is what drives the loads.

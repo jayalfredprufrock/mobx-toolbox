@@ -953,6 +953,44 @@ A retry is a load like any other: a lazy clears its `error` the moment a request
 observer shows `placeholder` until the retry lands on `children` or back on this view — the same as
 a table's error slot.
 
+### App-wide defaults: `LazyObserverDefaults`
+
+The loader is usually the same everywhere, so set it once:
+
+```tsx
+import { LazyObserverDefaults } from "@jayalfredprufrock/mobx-toolbox/lazy";
+
+<LazyObserverDefaults placeholder={<Spinner />}>
+  <App />
+</LazyObserverDefaults>
+
+// below it, no placeholder needed
+<LazyObserver observe={users}>{(u) => <UserList users={u} />}</LazyObserver>
+```
+
+It takes `placeholder`, `error` and `sustain`. Each resolves on its own: the observer's prop, then
+the nearest provider that set it, then the built-in default. A nested provider merges with its
+parent, so a dashboard can pass `sustain={{ after: 100 }}` and keep the app's spinner.
+
+Leaving a prop off inherits; anything else overrides, **`null` included**. `placeholder={null}` renders
+nothing even under a provider.
+
+A default `error` changes behaviour, not just looks: every observer below renders load failures in
+place instead of throwing them to a boundary.
+
+### Shorthand: `<Lazy>` and `<LazyDefaults>`
+
+`Lazy` is `LazyObserver` and `LazyDefaults` is `LazyObserverDefaults`:
+
+```tsx
+import { Lazy, LazyDefaults } from "@jayalfredprufrock/mobx-toolbox/lazy";
+
+<Lazy observe={users}>{(u) => <UserList users={u} />}</Lazy>;
+```
+
+`Lazy` is also still the type of what `lazy()` returns. TypeScript keeps values and types apart, so
+`<Lazy>` renders the component and `Lazy<User[]>` names the object. One import covers both.
+
 ### Why a failed load can't just throw
 
 `lazy` captures errors rather than throwing them, and that is structural rather than a

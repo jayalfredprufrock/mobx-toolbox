@@ -5,6 +5,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { lazy } from "./lazy";
 import { LazyObserver } from "./components/lazy-observer";
+import { LazyObserverDefaults } from "./components/lazy-observer-defaults";
+import { Lazy, LazyDefaults } from "./index";
 
 const containers: HTMLElement[] = [];
 
@@ -387,5 +389,72 @@ describe("LazyObserver — error prop", () => {
     });
     expect(outcome).toBeInstanceOf(Error);
     expect(container.textContent).toBe("FAILED");
+  });
+});
+
+describe("LazyObserverDefaults", () => {
+  const pending = () => lazy(() => new Promise<string>(() => {}));
+
+  test("supplies the placeholder and sustain to observers below", async () => {
+    const container = await mount(
+      <LazyObserverDefaults placeholder={<span>APP</span>} sustain={false}>
+        <LazyObserver observe={pending()}>{(v) => <span>{v}</span>}</LazyObserver>
+      </LazyObserverDefaults>,
+    );
+    expect(container.textContent).toBe("APP");
+  });
+
+  test("an observer's own prop wins, and null means nothing rather than inherit", async () => {
+    const container = await mount(
+      <LazyObserverDefaults placeholder={<span>APP</span>} sustain={false}>
+        <LazyObserver observe={pending()} placeholder={<span>OWN</span>}>
+          {(v) => <span>{v}</span>}
+        </LazyObserver>
+        <LazyObserver observe={pending()} placeholder={null}>
+          {(v) => <span>{v}</span>}
+        </LazyObserver>
+      </LazyObserverDefaults>,
+    );
+    expect(container.textContent).toBe("OWN");
+  });
+
+  test("nested providers merge with their parent", async () => {
+    vi.useFakeTimers();
+    const container = await mount(
+      <LazyObserverDefaults placeholder={<span>APP</span>}>
+        <LazyObserverDefaults sustain={false}>
+          <LazyObserver observe={pending()}>{(v) => <span>{v}</span>}</LazyObserver>
+        </LazyObserverDefaults>
+      </LazyObserverDefaults>,
+    );
+    // inherited the spinner, overrode the timing: shown at once, no 300 ms wait
+    expect(container.textContent).toBe("APP");
+  });
+
+  test("a default error renders failures in place instead of throwing", async () => {
+    const subject = lazy(async (): Promise<string> => {
+      throw new Error("nope");
+    });
+    const container = await mount(
+      <Boundary>
+        <LazyObserverDefaults error={({ error }) => <span>{(error as Error).message}</span>}>
+          <LazyObserver observe={subject}>{(v) => <span>{v}</span>}</LazyObserver>
+        </LazyObserverDefaults>
+      </Boundary>,
+    );
+    await act(async () => {});
+    expect(container.textContent).toBe("nope");
+  });
+
+  test("<Lazy> and <LazyDefaults> are the same components", async () => {
+    const container = await mount(
+      <LazyDefaults placeholder={<span>APP</span>} sustain={false}>
+        <Lazy observe={pending()}>{(v) => <span>{v}</span>}</Lazy>
+      </LazyDefaults>,
+    );
+    expect(container.textContent).toBe("APP");
+    // and `Lazy` still names the lazy object's type
+    const typed: Lazy<string> = pending();
+    if (typed.loaded) typed.value.toUpperCase();
   });
 });
